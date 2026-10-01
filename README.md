@@ -1,6 +1,6 @@
 # bookbeau
 
-A FastAPI application for <short description of what bookbeau does>.
+A FastAPI application for managing a beauty salon.
 
 ## Prerequisites
 
