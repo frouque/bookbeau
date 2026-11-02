@@ -31,3 +31,22 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Angular frontend
+/frontend/tmp/
+/frontend/out-tsc/
+/frontend/bazel-out/
+/frontend/node_modules/
+/frontend/.angular/cache/
+/frontend/.sass-cache/
+/frontend/connect.lock
+/frontend/coverage/
+/frontend/typings/
+/frontend/__screenshots__/
+/frontend/.c9/
+/frontend/.settings/
+/frontend/.project
+/frontend/.classpath
+/frontend/*.launch
+/frontend/*.sublime-workspace
+Thumbs.db
