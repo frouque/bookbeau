@@ -1,14 +1,18 @@
 [project]
 name = "bookbeau"
 version = "0.1.0"
-description = "Add your description here"
+description = "A FastAPI application for managing a beauty salon."
 readme = "README.md"
 authors = [
-    { name = "frouque", email = "54182792+frouque@users.noreply.github.com" }
+    { name = "frouque", email = "54182792+frouque@users.noreply.github.com" },
+    { name = "GoldyBlocksLOL", email = "89648753+GoldyBlocksLOL@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi[standard]>=0.142.2",
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.7",
+    "sqlalchemy>=2.1.6",
 ]
 
 [project.scripts]

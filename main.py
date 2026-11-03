@@ -1,11 +1,17 @@
 from fastapi import FastAPI
 
-app = FastAPI()
+from bookbeau.api.v1.router import api_router
 
-@app.get("/")
-def read_root():
-    return {"message": "Hello, FastAPI!"}
 
-@app.get("/items/{item_id}")
-def read_item(item_id: int, q: str | None = None):
-    return {"item_id": item_id, "q": q}
+app = FastAPI(
+    title="Bookbeau API",
+    version="0.1.0",
+    description="API for a beauty salon booking application.",
+)
+
+app.include_router(api_router)
+
+
+@app.get("/", tags=["Health"])
+def read_root() -> dict[str, str]:
+    return {"message": "Bookbeau API is running!"}

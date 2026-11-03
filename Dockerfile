@@ -10,11 +10,12 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 RUN useradd --create-home --uid 10001 bookbeau
 
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md alembic.ini ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY --chown=bookbeau:bookbeau main.py ./
 COPY --chown=bookbeau:bookbeau src ./src
+COPY --chown=bookbeau:bookbeau migrations ./migrations
 RUN uv sync --frozen --no-dev
 
 USER bookbeau
@@ -23,7 +24,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=2s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/').status==200 else 1)"
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --port 8000"]
 
 FROM node:22-alpine AS frontend-build
 
