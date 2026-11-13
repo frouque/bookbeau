@@ -6,6 +6,7 @@ services:
       target: backend
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bookbeau}:${POSTGRES_PASSWORD:-bookbeau}@db:5432/${POSTGRES_DB:-bookbeau}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-please}
     ports:
       - "8000:8000"
     depends_on:

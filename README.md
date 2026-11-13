@@ -35,11 +35,11 @@ uv will also download a compatible Python version automatically if needed.
 Install and start [Docker Desktop](https://www.docker.com/products/docker-desktop/), then run these commands from the repository folder:
 
 ```powershell
-# Edit .env and set POSTGRES_DB, POSTGRES_USER, and POSTGRES_PASSWORD.
+# Copy .env.example to .env, then set POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, and JWT_SECRET.
 docker compose up --build
 ```
 
-Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real passwords. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for all three values.
+Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real passwords. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for the three database values and an insecure development `JWT_SECRET`. `JWT_SECRET` signs login tokens and must be at least 32 characters.
 
 The first build may take several minutes while Docker downloads images and installs dependencies. Keep this terminal open while using the app. Open:
 
@@ -83,13 +83,16 @@ docker compose down
    uv sync
 ```
 
-3. Set the PostgreSQL connection URL and apply migrations:
+3. Set the PostgreSQL connection URL and token secret, then apply migrations:
 
 ```powershell
    docker compose up -d db
    $env:DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau"
+   $env:JWT_SECRET = "any-local-development-secret-of-32-plus-chars"
    uv run alembic upgrade head
 ```
+
+> If PostgreSQL is also installed natively on Windows, it may already be listening on port `5432`, and `localhost:5432` will reach it instead of the container (you'll see "password authentication failed"). Stop the Windows PostgreSQL service, or change the left side of the `5432:5432` port mapping in `compose.yaml` and use that port in `DATABASE_URL`.
 
 For subsequent schema changes, create a migration after updating the SQLAlchemy models:
 
@@ -112,6 +115,33 @@ The app is now running at:
 | http://127.0.0.1:8000/docs | Interactive Swagger docs |
 | http://127.0.0.1:8000/redoc | ReDoc docs |
 | http://127.0.0.1:8000/openapi.json | OpenAPI schema |
+
+## Running Tests
+
+The tests run against a real PostgreSQL database whose name must end in `_test`; it is created if missing, migrated to the latest schema, and emptied after every test. Point `TEST_DATABASE_URL` at it:
+
+```powershell
+docker compose up -d db
+$env:TEST_DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau_test"
+uv run pytest
+```
+
+## API Overview
+
+All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>"}`; invalid input returns `400 invalid_request`.
+
+Protected routes need an `Authorization: Bearer <accessToken>` header, using the token returned by signup or login. In Swagger UI, click **Authorize** and paste the token.
+
+| Resource | Routes | Who can change it |
+|---|---|---|
+| Users | `POST /users/signup`, `POST /users/login`, `GET /users`, `GET /users/{userId}` | The first signup becomes the salon owner; after that only the owner can create stylist accounts |
+| Services | `GET/POST /services`, `PUT/DELETE /services/{serviceId}` | Owner |
+| Stylist services | `GET/PUT /stylists/{stylistId}/services` | That stylist or the owner |
+| Working hours | `GET/PUT /stylists/{stylistId}/working-hours` | That stylist or the owner |
+| Feedback | `GET/POST /feedback`, `GET /stylists/{stylistId}/feedback`, `PUT/DELETE /feedback/{feedbackId}` | Anyone can post; the owner or the stylist it is about can edit or delete |
+| Media | `GET/POST /media`, `GET /stylists/{stylistId}/media`, `PUT/DELETE /media/{mediaId}` | That stylist or the owner; salon-wide posts are owner only |
+
+All `GET` routes are public.
 
 ## Project Setup (from scratch)
 
