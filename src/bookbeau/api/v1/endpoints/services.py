@@ -1,10 +1,62 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 
-from bookbeau.schemas.service import Service
+from bookbeau.api.v1.dependencies import CurrentUser, DbSession, OwnerUser
+from bookbeau.models.service import Service
+from bookbeau.schemas.service import ServiceIn, ServiceRead, StylistServicesUpdate
+from bookbeau.services import services as service_service
+from bookbeau.services.users import ensure_can_manage, get_user
 
 router = APIRouter(tags=["Services"])
 
 
-@router.get("/services", response_model=list[Service], summary="List salon services")
-def list_services() -> list[Service]:
-    return []
+@router.get("/services", response_model=list[ServiceRead], summary="List the salon's service catalog")
+def list_services(db: DbSession) -> list[Service]:
+    return service_service.list_services(db)
+
+
+@router.post(
+    "/services",
+    response_model=ServiceRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a service to the catalog (owner)",
+)
+def create_service(data: ServiceIn, db: DbSession, _: OwnerUser) -> Service:
+    return service_service.create_service(db, data)
+
+
+@router.put("/services/{service_id}", response_model=ServiceRead, summary="Update a catalog service (owner)")
+def update_service(service_id: int, data: ServiceIn, db: DbSession, _: OwnerUser) -> Service:
+    return service_service.update_service(db, service_id, data)
+
+
+@router.delete(
+    "/services/{service_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a service from the catalog (owner)",
+    description="Also removes it from every stylist's list of offered services.",
+)
+def delete_service(service_id: int, db: DbSession, _: OwnerUser) -> None:
+    service_service.delete_service(db, service_id)
+
+
+@router.get(
+    "/stylists/{stylist_id}/services",
+    response_model=list[ServiceRead],
+    summary="List the services a stylist offers",
+)
+def list_stylist_services(stylist_id: int, db: DbSession) -> list[Service]:
+    get_user(db, stylist_id)
+    return service_service.list_stylist_services(db, stylist_id)
+
+
+@router.put(
+    "/stylists/{stylist_id}/services",
+    response_model=list[ServiceRead],
+    summary="Replace the services a stylist offers (that stylist or owner)",
+)
+def set_stylist_services(
+    stylist_id: int, data: StylistServicesUpdate, db: DbSession, user: CurrentUser
+) -> list[Service]:
+    ensure_can_manage(user, stylist_id)
+    get_user(db, stylist_id)
+    return service_service.set_stylist_services(db, stylist_id, data.service_ids)

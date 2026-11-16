@@ -1,4 +1,5 @@
-"""Initial schema baseline.
+"""
+Initial schema baseline.
 
 Revision ID: 0001_initial_schema
 Revises:
