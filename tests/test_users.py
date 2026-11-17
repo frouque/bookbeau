@@ -1,7 +1,13 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import jwt
+import pytest
+from sqlalchemy.exc import IntegrityError
 
+from bookbeau.core.errors import APIError
+from bookbeau.schemas.user import UserCreate
+from bookbeau.services.users import signup
 from conftest import TEST_JWT_SECRET, bearer
 
 SIGNUP = {"email": "new@salon.com", "password": "a-password", "displayName": "New"}
@@ -42,6 +48,22 @@ def test_duplicate_email_is_rejected_case_insensitively(client, owner):
     )
     assert resp.status_code == 409
     assert resp.json()["error"] == "email_taken"
+
+
+def test_first_signup_losing_owner_creation_race_is_rejected():
+    db = Mock()
+    db.scalar.return_value = None
+    db.commit.side_effect = IntegrityError(
+        "INSERT INTO users", {}, Exception("uq_users_single_owner")
+    )
+    data = UserCreate(**SIGNUP)
+
+    with pytest.raises(APIError) as exc_info:
+        signup(db, data, caller=None)
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.error == "owner_exists"
+    db.rollback.assert_called_once()
 
 
 def test_signup_validates_input(client):
