@@ -45,6 +45,44 @@ def _reservation_conflict() -> APIError:
     return APIError(409, "reservation_unavailable", "That time is no longer available.")
 
 
+def _complete_past_reservations(db: Session, stylist_id: int | None = None) -> None:
+    now = datetime.now(UTC)
+    conditions = [
+        Reservation.status == ReservationStatus.CONFIRMED,
+        Reservation.end_time <= now,
+    ]
+    if stylist_id is not None:
+        conditions.append(Reservation.stylist_id == stylist_id)
+    db.execute(
+        update(Reservation)
+        .where(*conditions)
+        .values(
+            status=ReservationStatus.COMPLETED,
+            version=Reservation.version + 1,
+            updated_at=now,
+        )
+    )
+    db.commit()
+
+
+def list_reservations(db: Session) -> list[Reservation]:
+    _complete_past_reservations(db)
+    return list(db.scalars(select(Reservation).order_by(Reservation.id)))
+
+
+def list_stylist_reservations(db: Session, stylist_id: int) -> list[Reservation]:
+    if db.get(User, stylist_id) is None:
+        raise not_found("Stylist")
+    _complete_past_reservations(db, stylist_id)
+    return list(
+        db.scalars(
+            select(Reservation)
+            .where(Reservation.stylist_id == stylist_id)
+            .order_by(Reservation.id)
+        )
+    )
+
+
 def _validate_booking(db: Session, data: ReservationCreate) -> tuple[Service, datetime]:
     stylist = db.get(User, data.stylist_id)
     if stylist is None:

@@ -49,6 +49,115 @@ def _request_reservation(client, data, key="reservation-1"):
     )
 
 
+def test_list_reservations_includes_status_and_filters_by_stylist(
+    client, owner, stylist, make_stylist, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(
+        "bookbeau.services.reservations.send_verification_code",
+        lambda phone, code: sent.append((phone, code)),
+    )
+    data = _prepare_booking(client, owner, stylist)
+    first_response = _request_reservation(client, data, "first-reservation")
+    assert first_response.status_code == 201, first_response.text
+    first = first_response.json()
+    verified = client.post(
+        f"/reservations/{first['id']}/verify", json={"code": sent[0][1]}
+    )
+    assert verified.status_code == 200
+
+    second_stylist = make_stylist("alex")
+    services = client.put(
+        f"/stylists/{second_stylist['id']}/services",
+        json={"serviceIds": [data["serviceId"]]},
+        headers=second_stylist["headers"],
+    )
+    assert services.status_code == 200, services.text
+    start = datetime.fromisoformat(data["startTime"])
+    hours = client.put(
+        f"/stylists/{second_stylist['id']}/working-hours",
+        json=[{"weekday": start.weekday(), "startTime": "09:00", "endTime": "17:00"}],
+        headers=second_stylist["headers"],
+    )
+    assert hours.status_code == 200, hours.text
+    second_data = {**data, "stylistId": second_stylist["id"]}
+    second_response = _request_reservation(client, second_data, "second-reservation")
+    assert second_response.status_code == 201, second_response.text
+    second = second_response.json()
+
+    all_reservations = client.get("/reservations")
+    stylist_reservations = client.get(f"/reservations/{second_stylist['id']}")
+
+    assert all_reservations.status_code == 200
+    all_results = all_reservations.json()
+    assert [
+        (reservation["id"], reservation["status"])
+        for reservation in all_results
+    ] == [(first["id"], "confirmed"), (second["id"], "pending_verification")]
+    assert all_results[0]["stylistId"] == stylist["id"]
+    assert all_results[0]["serviceId"] == data["serviceId"]
+    assert all_results[0]["startTime"] == data["startTime"]
+    assert all_results[0]["endTime"]
+    assert all_results[0]["createdAt"]
+    assert stylist_reservations.status_code == 200
+    assert [
+        (reservation["id"], reservation["status"])
+        for reservation in stylist_reservations.json()
+    ] == [(second["id"], "pending_verification")]
+    stylist_result = client.get(f"/reservations/{stylist['id']}").json()
+    assert len(stylist_result) == 1
+    reservation = stylist_result[0]
+    assert reservation["id"] == first["id"]
+    assert reservation["stylistId"] == stylist["id"]
+    assert reservation["serviceId"] == data["serviceId"]
+    assert reservation["status"] == "confirmed"
+    assert reservation["startTime"] == data["startTime"]
+    assert reservation["endTime"]
+    assert reservation["createdAt"]
+    assert reservation["expiresAt"] is None
+
+
+def test_list_reservations_for_unknown_stylist_returns_404(client):
+    response = client.get("/reservations/999")
+
+    assert response.status_code == 404
+
+
+def test_confirmed_reservation_becomes_completed_after_end_time(
+    client, owner, stylist, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(
+        "bookbeau.services.reservations.send_verification_code",
+        lambda phone, code: sent.append((phone, code)),
+    )
+    data = _prepare_booking(client, owner, stylist)
+    response = _request_reservation(client, data)
+    assert response.status_code == 201, response.text
+    reservation = response.json()
+    verified = client.post(
+        f"/reservations/{reservation['id']}/verify", json={"code": sent[0][1]}
+    )
+    assert verified.status_code == 200
+
+    original_datetime = datetime
+
+    class FutureDateTime(original_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return original_datetime.now(tz) + timedelta(days=30)
+
+    monkeypatch.setattr("bookbeau.services.reservations.datetime", FutureDateTime)
+
+    stylist_list = client.get(f"/reservations/{stylist['id']}")
+    listed = client.get("/reservations")
+
+    assert stylist_list.status_code == 200
+    assert stylist_list.json()[0]["status"] == "completed"
+    assert listed.status_code == 200
+    assert listed.json()[0]["status"] == "completed"
+
+
 def test_request_and_verify_reservation(client, owner, stylist, monkeypatch):
     sent = []
     monkeypatch.setattr(
@@ -61,7 +170,12 @@ def test_request_and_verify_reservation(client, owner, stylist, monkeypatch):
 
     assert response.status_code == 201, response.text
     pending = response.json()
+    assert pending["stylistId"] == data["stylistId"]
+    assert pending["serviceId"] == data["serviceId"]
     assert pending["status"] == "pending_verification"
+    assert pending["startTime"] == data["startTime"]
+    assert pending["endTime"]
+    assert pending["createdAt"]
     assert pending["expiresAt"] is not None
     assert sent[0][0] == data["phone"]
     assert len(sent[0][1]) == 6

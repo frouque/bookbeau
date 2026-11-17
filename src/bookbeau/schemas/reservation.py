@@ -27,5 +27,9 @@ class ReservationVerify(APIModel):
 
 class ReservationRead(APIModel):
     id: int
+    stylist_id: int
+    service_id: int | None
     status: ReservationStatus
-    expires_at: datetime | None
+    start_time: datetime
+    end_time: datetime
+    created_at: datetime
