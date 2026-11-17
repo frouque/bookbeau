@@ -1,0 +1,1451 @@
+openapi: 3.1.0
+info:
+  title: Bookbeau API
+  description: API for a beauty salon booking application.
+  version: 0.1.0
+paths:
+  /users/signup:
+    post:
+      tags:
+      - Users
+      summary: Create an account
+      description: The first account ever created becomes the salon owner and needs
+        no token. After that, only the owner (with their token) can create stylist
+        accounts.
+      operationId: signup_users_signup_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication required after the first account exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner can create stylist accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: An account email or salon owner already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - {}
+      - HTTPBearer: []
+  /users/login:
+    post:
+      tags:
+      - Users
+      summary: Log in and get a token
+      operationId: login_users_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserLogin'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Email or password is incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /users:
+    get:
+      tags:
+      - Users
+      summary: List staff accounts
+      operationId: list_users_users_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/UserPublic'
+                type: array
+                title: Response List Users Users Get
+  /users/{user_id}:
+    get:
+      tags:
+      - Users
+      summary: Get a staff account
+      operationId: get_user_users__user_id__get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPublic'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The user does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /services:
+    get:
+      tags:
+      - Services
+      summary: List the salon's service catalog
+      operationId: list_services_services_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ServiceRead'
+                type: array
+                title: Response List Services Services Get
+    post:
+      tags:
+      - Services
+      summary: Add a service to the catalog (owner)
+      operationId: create_service_services_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceIn'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRead'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner can manage the catalog.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: A service with this name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+  /services/{service_id}:
+    put:
+      tags:
+      - Services
+      summary: Update a catalog service (owner)
+      operationId: update_service_services__service_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: service_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Service Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceIn'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceRead'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner can manage the catalog.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The service does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: A service with this name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Services
+      summary: Remove a service from the catalog (owner)
+      description: Also removes it from every stylist's list of offered services.
+      operationId: delete_service_services__service_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: service_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Service Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner can manage the catalog.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The service does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /stylists/{stylist_id}/services:
+    get:
+      tags:
+      - Services
+      summary: List the services a stylist offers
+      operationId: list_stylist_services_stylists__stylist_id__services_get
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceRead'
+                title: Response List Stylist Services Stylists  Stylist Id  Services
+                  Get
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+      - Services
+      summary: Replace the services a stylist offers (that stylist or owner)
+      operationId: set_stylist_services_stylists__stylist_id__services_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StylistServicesUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceRead'
+                title: Response Set Stylist Services Stylists  Stylist Id  Services
+                  Put
+        '400':
+          description: A supplied service or stylist ID is invalid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the stylist or salon owner can manage these assignments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /stylists/{stylist_id}/working-hours:
+    get:
+      tags:
+      - Working hours
+      summary: Get a stylist's weekly working hours
+      operationId: list_working_hours_stylists__stylist_id__working_hours_get
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkingHoursBlock'
+                title: Response List Working Hours Stylists  Stylist Id  Working Hours
+                  Get
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      tags:
+      - Working hours
+      summary: Replace a stylist's weekly working hours (that stylist or owner)
+      description: Send the complete schedule; blocks on the same weekday must not
+        overlap.
+      operationId: set_working_hours_stylists__stylist_id__working_hours_put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkingHoursBlock'
+              title: Blocks
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WorkingHoursBlock'
+                title: Response Set Working Hours Stylists  Stylist Id  Working Hours
+                  Put
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the stylist or salon owner can manage this schedule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /feedback:
+    get:
+      tags:
+      - Feedback
+      summary: List all feedback (about the salon and every stylist)
+      operationId: list_feedback_feedback_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/FeedbackRead'
+                type: array
+                title: Response List Feedback Feedback Get
+    post:
+      tags:
+      - Feedback
+      summary: Leave feedback about the salon or a stylist (no account needed)
+      operationId: create_feedback_feedback_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackRead'
+        '400':
+          description: The supplied stylist ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /stylists/{stylist_id}/feedback:
+    get:
+      tags:
+      - Feedback
+      summary: List feedback about one stylist
+      operationId: list_stylist_feedback_stylists__stylist_id__feedback_get
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FeedbackRead'
+                title: Response List Stylist Feedback Stylists  Stylist Id  Feedback
+                  Get
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /feedback/{feedback_id}:
+    put:
+      tags:
+      - Feedback
+      summary: Edit feedback (owner, or the stylist it is about)
+      operationId: update_feedback_feedback__feedback_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: feedback_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Feedback Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackRead'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner or the stylist this feedback is about
+            can edit it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The feedback does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Feedback
+      summary: Delete feedback (owner, or the stylist it is about)
+      operationId: delete_feedback_feedback__feedback_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: feedback_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Feedback Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the salon owner or the stylist this feedback is about
+            can delete it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The feedback does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /media:
+    get:
+      tags:
+      - Media
+      summary: List all media posts
+      operationId: list_media_media_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MediaRead'
+                type: array
+                title: Response List Media Media Get
+    post:
+      tags:
+      - Media
+      summary: Create a media post (stylists for themselves; owner for anyone or salon-wide)
+      operationId: create_media_media_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRead'
+        '400':
+          description: The supplied stylist ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The caller cannot create media for the requested stylist or
+            salon.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+  /stylists/{stylist_id}/media:
+    get:
+      tags:
+      - Media
+      summary: List one stylist's media posts
+      operationId: list_stylist_media_stylists__stylist_id__media_get
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MediaRead'
+                title: Response List Stylist Media Stylists  Stylist Id  Media Get
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /media/{media_id}:
+    put:
+      tags:
+      - Media
+      summary: Update a media post (its stylist or owner)
+      operationId: update_media_media__media_id__put
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Media Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaRead'
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the post owner or salon owner can update it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The media post does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - Media
+      summary: Delete a media post (its stylist or owner)
+      operationId: delete_media_media__media_id__delete
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: media_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Media Id
+      responses:
+        '204':
+          description: Successful Response
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Authentication is required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only the post owner or salon owner can delete it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The media post does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /reservations:
+    post:
+      tags:
+      - Reservations
+      summary: Request a reservation and send a verification code by SMS
+      description: Send an ISO 8601 startTime with the salon's local UTC offset and
+        an Idempotency-Key. The selected service must be offered by the stylist and
+        fit within one of their working-hour blocks. The time remains held for 10
+        minutes while the customer verifies the code.
+      operationId: create_reservation_reservations_post
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationRead'
+        '400':
+          description: Invalid request or booking outside working hours.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The time is unavailable or the key was reused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: The verification SMS could not be sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /reservations/{reservation_id}/verify:
+    post:
+      tags:
+      - Reservations
+      summary: Verify a reservation by SMS code
+      description: A correct code confirms the pending reservation. Codes expire
+        after 10 minutes and the reservation expires after five incorrect attempts.
+      operationId: verify_reservation_reservations__reservation_id__verify_post
+      parameters:
+      - name: reservation_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Reservation Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReservationVerify'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReservationRead'
+        '400':
+          description: The verification code is incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The reservation does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: The reservation cannot be verified.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: The verification code has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Too many incorrect codes were submitted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /:
+    get:
+      tags:
+      - Health
+      summary: Read Root
+      operationId: read_root__get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Read Root  Get
+components:
+  schemas:
+    AuthResponse:
+      properties:
+        accessToken:
+          type: string
+          title: Accesstoken
+        tokenType:
+          type: string
+          title: Tokentype
+          default: bearer
+        user:
+          $ref: '#/components/schemas/UserRead'
+      type: object
+      required:
+      - accessToken
+      - user
+      title: AuthResponse
+    FeedbackCreate:
+      properties:
+        authorName:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Authorname
+        rating:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Rating
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+        stylistId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Stylistid
+          description: Omit or null for feedback about the salon.
+      type: object
+      required:
+      - rating
+      title: FeedbackCreate
+    FeedbackRead:
+      properties:
+        authorName:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Authorname
+        rating:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Rating
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+        stylistId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Stylistid
+          description: Omit or null for feedback about the salon.
+        id:
+          type: integer
+          title: Id
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      type: object
+      required:
+      - rating
+      - id
+      - createdAt
+      title: FeedbackRead
+    FeedbackUpdate:
+      properties:
+        authorName:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+          title: Authorname
+        rating:
+          type: integer
+          maximum: 5.0
+          minimum: 1.0
+          title: Rating
+        comment:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Comment
+      type: object
+      required:
+      - rating
+      title: FeedbackUpdate
+      description: Body of PUT /feedback/{feedbackId}. Who the feedback is about can't
+        change.
+    MediaCreate:
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          minLength: 1
+          format: uri
+          title: Url
+        caption:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Caption
+        stylistId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Stylistid
+          description: Omit or null for a salon-wide post.
+      type: object
+      required:
+      - url
+      title: MediaCreate
+    MediaRead:
+      properties:
+        url:
+          type: string
+          title: Url
+        caption:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Caption
+        stylistId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Stylistid
+          description: Omit or null for a salon-wide post.
+        id:
+          type: integer
+          title: Id
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      type: object
+      required:
+      - url
+      - id
+      - createdAt
+      title: MediaRead
+    MediaUpdate:
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          minLength: 1
+          format: uri
+          title: Url
+        caption:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Caption
+      type: object
+      required:
+      - url
+      title: MediaUpdate
+      description: Body of PUT /media/{mediaId}. Who the post belongs to can't change.
+    ReservationCreate:
+      properties:
+        stylistId:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Stylistid
+        serviceId:
+          type: integer
+          exclusiveMinimum: 0.0
+          title: Serviceid
+        customerName:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Customername
+        phone:
+          type: string
+          pattern: ^\+[1-9]\d{1,14}$
+          title: Phone
+        startTime:
+          type: string
+          format: date-time
+          title: Starttime
+      type: object
+      required:
+      - stylistId
+      - serviceId
+      - customerName
+      - phone
+      - startTime
+      title: ReservationCreate
+    ReservationRead:
+      properties:
+        id:
+          type: integer
+          title: Id
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        expiresAt:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Expiresat
+      type: object
+      required:
+      - id
+      - status
+      - expiresAt
+      title: ReservationRead
+    ReservationStatus:
+      type: string
+      enum:
+      - pending_verification
+      - confirmed
+      - cancelled
+      - expired
+      title: ReservationStatus
+    ReservationVerify:
+      properties:
+        code:
+          type: string
+          pattern: ^\d{6}$
+          title: Code
+      type: object
+      required:
+      - code
+      title: ReservationVerify
+    ServiceIn:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+        durationMinutes:
+          type: integer
+          maximum: 1440.0
+          exclusiveMinimum: 0.0
+          title: Durationminutes
+        price:
+          anyOf:
+          - type: number
+            minimum: 0.0
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,8}|(?=[\d.]{1,11}0*$)\d{0,8}\.\d{0,2}0*$)
+          title: Price
+      type: object
+      required:
+      - name
+      - durationMinutes
+      - price
+      title: ServiceIn
+      description: Body of POST /services and PUT /services/{serviceId} (full replacement).
+    ServiceRead:
+      properties:
+        name:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Name
+        description:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Description
+        durationMinutes:
+          type: integer
+          maximum: 1440.0
+          exclusiveMinimum: 0.0
+          title: Durationminutes
+        price:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,8}|(?=[\d.]{1,11}0*$)\d{0,8}\.\d{0,2}0*$)
+          title: Price
+        id:
+          type: integer
+          title: Id
+      type: object
+      required:
+      - name
+      - durationMinutes
+      - price
+      - id
+      title: ServiceRead
+    StylistServicesUpdate:
+      properties:
+        serviceIds:
+          items:
+            type: integer
+          type: array
+          title: Serviceids
+      type: object
+      required:
+      - serviceIds
+      title: StylistServicesUpdate
+      description: 'Body of PUT /stylists/{stylistId}/services: the complete new list.'
+    UserCreate:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+        displayName:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Displayname
+      type: object
+      required:
+      - email
+      - password
+      - displayName
+      title: UserCreate
+    UserLogin:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        password:
+          type: string
+          title: Password
+      type: object
+      required:
+      - email
+      - password
+      title: UserLogin
+    UserPublic:
+      properties:
+        id:
+          type: integer
+          title: Id
+        displayName:
+          type: string
+          title: Displayname
+        role:
+          $ref: '#/components/schemas/UserRole'
+      type: object
+      required:
+      - id
+      - displayName
+      - role
+      title: UserPublic
+      description: What anyone can see about a staff member (no email).
+    UserRead:
+      properties:
+        id:
+          type: integer
+          title: Id
+        displayName:
+          type: string
+          title: Displayname
+        role:
+          $ref: '#/components/schemas/UserRole'
+        email:
+          type: string
+          title: Email
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
+      type: object
+      required:
+      - id
+      - displayName
+      - role
+      - email
+      - createdAt
+      title: UserRead
+    UserRole:
+      type: string
+      enum:
+      - owner
+      - stylist
+      title: UserRole
+    WorkingHoursBlock:
+      properties:
+        weekday:
+          type: integer
+          maximum: 6.0
+          minimum: 0.0
+          title: Weekday
+          description: 0 = Monday ... 6 = Sunday
+        startTime:
+          type: string
+          format: time
+          title: Starttime
+          description: Salon local time, e.g. 09:00
+        endTime:
+          type: string
+          format: time
+          title: Endtime
+          description: Salon local time, e.g. 17:00
+      type: object
+      required:
+      - weekday
+      - startTime
+      - endTime
+      title: WorkingHoursBlock
+    ErrorResponse:
+      type: object
+      required:
+      - error
+      - message
+      properties:
+        error:
+          type: string
+          description: Stable machine-readable error code.
+        message:
+          type: string
+          description: Human-readable explanation.
+        details:
+          type: array
+          description: Present for request validation errors.
+          items:
+            type: object
+            required:
+            - loc
+            - msg
+            properties:
+              loc:
+                type: array
+                items:
+                  anyOf:
+                  - type: string
+                  - type: integer
+              msg:
+                type: string
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      scheme: bearer
+servers:
+- url: http://localhost:8000
+  description: Local development
+tags:
+- name: Health
+  description: Service status.
+- name: Users
+  description: Staff accounts and bearer-token authentication.
+- name: Services
+  description: Salon catalog and stylist service assignments.
+- name: Reservations
+  description: Requests and SMS verification for stylist reservations.
+- name: Working hours
+  description: Weekly stylist availability.
+- name: Feedback
+  description: Salon and stylist feedback.
+- name: Media
+  description: Salon and stylist portfolio media.

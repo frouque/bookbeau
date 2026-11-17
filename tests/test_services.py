@@ -48,6 +48,21 @@ def test_duplicate_service_name(client, owner):
     assert resp.status_code == 409
 
 
+def test_update_to_duplicate_service_name_is_rejected(client, owner):
+    _create(client, owner, CUT)
+    manicure = _create(client, owner, NAILS)
+
+    resp = client.put(
+        f"/services/{manicure['id']}",
+        json={**NAILS, "name": CUT["name"]},
+        headers=owner["headers"],
+    )
+
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "service_exists"
+    assert [service["name"] for service in client.get("/services").json()] == ["Haircut", "Manicure"]
+
+
 def test_catalog_changes_need_owner(client, owner, stylist):
     assert client.post("/services", json=CUT).status_code == 401
     assert client.post("/services", json=CUT, headers=stylist["headers"]).status_code == 403

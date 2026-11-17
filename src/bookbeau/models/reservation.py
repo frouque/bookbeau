@@ -69,6 +69,7 @@ class Reservation(Base):
     # When an unconfirmed reservation stops holding its slot.
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verification_code_hash: Mapped[str | None] = mapped_column(String(255))
+    verification_attempts: Mapped[int] = mapped_column(default=0)
     # Client-generated Idempotency-Key header of the POST that created this row.
     idempotency_key: Mapped[str] = mapped_column(String(255), unique=True)
     # Incremented on every update; SQLAlchemy refuses an update whose row was

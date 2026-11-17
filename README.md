@@ -36,10 +36,11 @@ Install and start [Docker Desktop](https://www.docker.com/products/docker-deskto
 
 ```powershell
 # Copy .env.example to .env, then set POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, and JWT_SECRET.
+# Optionally add the Twilio credentials to .env to send reservation verification codes.
 docker compose up --build
 ```
 
-Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real passwords. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for the three database values and an insecure development `JWT_SECRET`. `JWT_SECRET` signs login tokens and must be at least 32 characters.
+Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real credentials. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for the three database values and an insecure development `JWT_SECRET`. `JWT_SECRET` signs login tokens and must be at least 32 characters. Reservation requests require valid `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` settings; the SMS provider credentials are only needed for that flow.
 
 The first build may take several minutes while Docker downloads images and installs dependencies. Keep this terminal open while using the app. Open:
 
@@ -116,6 +117,26 @@ The app is now running at:
 | http://127.0.0.1:8000/redoc | ReDoc docs |
 | http://127.0.0.1:8000/openapi.json | OpenAPI schema |
 
+## Demo Data
+
+To populate a fresh development database, first apply migrations as described above, then run:
+
+```powershell
+uv run python -m bookbeau.seed_demo
+```
+
+The seeder adds staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records. To avoid mixing sample data with real accounts, it only initializes users when the `users` table is empty (or when its demo owner already exists).
+
+Demo sign-in credentials:
+
+| Account | Email | Password |
+|---|---|---|
+| Salon owner | `owner@demo.bookbeau.test` | `DemoPass123!` |
+| Stylist | `ava@demo.bookbeau.test` | `DemoPass123!` |
+| Stylist | `mia@demo.bookbeau.test` | `DemoPass123!` |
+
+Use these credentials only in a local/demo database.
+
 ## Running Tests
 
 The tests run against a real PostgreSQL database whose name must end in `_test`; it is created if missing, migrated to the latest schema, and emptied after every test. Point `TEST_DATABASE_URL` at it:
@@ -140,8 +161,11 @@ Protected routes need an `Authorization: Bearer <accessToken>` header, using the
 | Working hours | `GET/PUT /stylists/{stylistId}/working-hours` | That stylist or the owner |
 | Feedback | `GET/POST /feedback`, `GET /stylists/{stylistId}/feedback`, `PUT/DELETE /feedback/{feedbackId}` | Anyone can post; the owner or the stylist it is about can edit or delete |
 | Media | `GET/POST /media`, `GET /stylists/{stylistId}/media`, `PUT/DELETE /media/{mediaId}` | That stylist or the owner; salon-wide posts are owner only |
+| Reservations | `POST /reservations`, `POST /reservations/{reservationId}/verify` | Public customer request; phone verification confirms the reservation |
 
 All `GET` routes are public.
+
+Reservation requests require an `Idempotency-Key` header, a stylist, a service that stylist offers, a future start time with the salon's local UTC offset, and a phone number in E.164 format. The requested service must fit inside the stylist's working hours. The pending slot is held for 10 minutes; the customer confirms it with the six-digit SMS code, with a maximum of five attempts. Overlapping active reservations return `409 reservation_unavailable`.
 
 ## Project Setup (from scratch)
 
