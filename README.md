@@ -149,9 +149,11 @@ The tests run against a real PostgreSQL database whose name must end in `_test`;
 
 ```powershell
 docker compose up -d db
-$env:TEST_DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau_test"
+$env:TEST_DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau_test"
 uv run pytest
 ```
+
+Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`. The test suite creates the `bookbeau_test` database if it does not exist.
 
 ## API Overview
 
