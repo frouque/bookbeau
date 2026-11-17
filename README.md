@@ -119,11 +119,17 @@ The app is now running at:
 
 ## Demo Data
 
-To populate a fresh development database, first apply migrations as described above, then run:
+To reset the local Compose database and populate it with demo data, run these commands from the repository folder in PowerShell:
 
 ```powershell
-uv run python -m bookbeau.seed_demo
+docker compose down -v
+docker compose up -d --build
+$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/<db_name>"
+$env:JWT_SECRET = "local-development-secret-at-least-32-characters"
+uv run python .\src\bookbeau\seed_demo.py
 ```
+
+> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>`, `<db_pw>`, and `<db_name>` with `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` from `.env`.
 
 The seeder adds staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records. To avoid mixing sample data with real accounts, it only initializes users when the `users` table is empty (or when its demo owner already exists).
 

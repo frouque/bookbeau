@@ -17,9 +17,9 @@ DEMO_PASSWORD = "DemoPass123!"
 SALON_TIMEZONE = ZoneInfo("America/New_York")
 
 DEMO_USERS = (
-    ("owner@demo.bookbeau.test", "Olivia Bennett", UserRole.OWNER),
-    ("ava@demo.bookbeau.test", "Ava Morgan", UserRole.STYLIST),
-    ("mia@demo.bookbeau.test", "Mia Chen", UserRole.STYLIST),
+    ("owner@demo.bookbeau.example.com", "Olivia Bennett", UserRole.OWNER),
+    ("ava@demo.bookbeau.example.com", "Ava Morgan", UserRole.STYLIST),
+    ("mia@demo.bookbeau.example.com", "Mia Chen", UserRole.STYLIST),
 )
 
 DEMO_SERVICES = (
@@ -31,9 +31,9 @@ DEMO_SERVICES = (
 )
 
 STYLIST_SERVICE_NAMES = {
-    "owner@demo.bookbeau.test": ("Signature haircut", "Blowout", "Event styling"),
-    "ava@demo.bookbeau.test": ("Signature haircut", "Balayage color", "Blowout"),
-    "mia@demo.bookbeau.test": ("Classic manicure", "Event styling"),
+    "owner@demo.bookbeau.example.com": ("Signature haircut", "Blowout", "Event styling"),
+    "ava@demo.bookbeau.example.com": ("Signature haircut", "Balayage color", "Blowout"),
+    "mia@demo.bookbeau.example.com": ("Classic manicure", "Event styling"),
 }
 
 DEMO_FEEDBACK = (
@@ -45,18 +45,18 @@ DEMO_FEEDBACK = (
     ),
     (None, "Taylor Reed", 5, "Easy to book, welcoming team, and lovely results."),
     (
-        "ava@demo.bookbeau.test",
+        "ava@demo.bookbeau.example.com",
         "Casey Park",
         5,
         "Ava listened carefully and the color looks so natural.",
     ),
     (
-        "ava@demo.bookbeau.test",
+        "ava@demo.bookbeau.example.com",
         "Riley James",
         5,
         "Best haircut I've had in ages. I'll be back!",
     ),
-    ("mia@demo.bookbeau.test", "Sam Rivera", 4, "Thoughtful service and a perfect manicure."),
+    ("mia@demo.bookbeau.example.com", "Sam Rivera", 4, "Thoughtful service and a perfect manicure."),
 )
 
 DEMO_MEDIA = (
@@ -66,17 +66,17 @@ DEMO_MEDIA = (
         "A bright, welcoming salon space",
     ),
     (
-        "ava@demo.bookbeau.test",
+        "ava@demo.bookbeau.example.com",
         "https://images.unsplash.com/photo-1519699047748-de8e457a634e",
         "Soft, dimensional color by Ava",
     ),
     (
-        "ava@demo.bookbeau.test",
+        "ava@demo.bookbeau.example.com",
         "https://images.unsplash.com/photo-1595476108010-b4d1f102b1b1",
         "A fresh cut and polished finish",
     ),
     (
-        "mia@demo.bookbeau.test",
+        "mia@demo.bookbeau.example.com",
         "https://images.unsplash.com/photo-1604654894610-df63bc536371",
         "Classic manicure by Mia",
     ),
@@ -224,9 +224,9 @@ def _ensure_reservations(
         ("owner", "Blowout", "Alex Brooks", 5, time(14)),
     )
     account_emails = {
-        "owner": "owner@demo.bookbeau.test",
-        "ava": "ava@demo.bookbeau.test",
-        "mia": "mia@demo.bookbeau.test",
+        "owner": "owner@demo.bookbeau.example.com",
+        "ava": "ava@demo.bookbeau.example.com",
+        "mia": "mia@demo.bookbeau.example.com",
     }
 
     for index, (stylist_label, service_name, customer, days_ahead, start) in enumerate(
