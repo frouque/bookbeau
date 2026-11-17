@@ -14,6 +14,21 @@ from bookbeau.services import reservations as reservation_service
 router = APIRouter(prefix="/reservations", tags=["Reservations"])
 
 
+@router.get("", response_model=list[ReservationRead], summary="List all reservations")
+def list_reservations(db: DbSession) -> list[Reservation]:
+    return reservation_service.list_reservations(db)
+
+
+@router.get(
+    "/{stylist_id}",
+    response_model=list[ReservationRead],
+    summary="List a stylist's reservations",
+    responses={404: {"description": "The stylist does not exist."}},
+)
+def list_stylist_reservations(stylist_id: int, db: DbSession) -> list[Reservation]:
+    return reservation_service.list_stylist_reservations(db, stylist_id)
+
+
 @router.post(
     "",
     response_model=ReservationRead,

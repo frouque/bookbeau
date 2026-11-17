@@ -19,6 +19,7 @@ from bookbeau.db.base import Base
 class ReservationStatus(enum.StrEnum):
     PENDING_VERIFICATION = "pending_verification"
     CONFIRMED = "confirmed"
+    COMPLETED = "completed"
     CANCELLED = "cancelled"
     EXPIRED = "expired"
 

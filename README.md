@@ -167,7 +167,7 @@ Protected routes need an `Authorization: Bearer <accessToken>` header, using the
 | Working hours | `GET/PUT /stylists/{stylistId}/working-hours` | That stylist or the owner |
 | Feedback | `GET/POST /feedback`, `GET /stylists/{stylistId}/feedback`, `PUT/DELETE /feedback/{feedbackId}` | Anyone can post; the owner or the stylist it is about can edit or delete |
 | Media | `GET/POST /media`, `GET /stylists/{stylistId}/media`, `PUT/DELETE /media/{mediaId}` | That stylist or the owner; salon-wide posts are owner only |
-| Reservations | `POST /reservations`, `POST /reservations/{reservationId}/verify` | Public customer request; phone verification confirms the reservation |
+| Reservations | `GET /reservations`, `GET /reservations/{stylistId}`, `POST /reservations`, `POST /reservations/{reservationId}/verify` | Public customer request; phone verification confirms the reservation |
 
 All `GET` routes are public.
 

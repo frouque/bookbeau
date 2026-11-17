@@ -834,6 +834,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
   /reservations:
+    get:
+      tags:
+      - Reservations
+      summary: List all reservations
+      operationId: list_reservations_reservations_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReservationRead'
+                title: Response List Reservations Reservations Get
     post:
       tags:
       - Reservations
@@ -885,6 +900,41 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: The verification SMS could not be sent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /reservations/{stylist_id}:
+    get:
+      tags:
+      - Reservations
+      summary: List a stylist's reservations
+      operationId: list_stylist_reservations_reservations__stylist_id__get
+      parameters:
+      - name: stylist_id
+        in: path
+        required: true
+        schema:
+          type: integer
+          title: Stylist Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReservationRead'
+                title: Response List Stylist Reservations Reservations  Stylist Id  Get
+        '400':
+          description: Invalid request or validation error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: The stylist does not exist.
           content:
             application/json:
               schema:
@@ -1182,25 +1232,44 @@ components:
         id:
           type: integer
           title: Id
+        stylistId:
+          type: integer
+          title: Stylistid
+        serviceId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Serviceid
         status:
           $ref: '#/components/schemas/ReservationStatus'
-        expiresAt:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-          title: Expiresat
+        startTime:
+          type: string
+          format: date-time
+          title: Starttime
+        endTime:
+          type: string
+          format: date-time
+          title: Endtime
+        createdAt:
+          type: string
+          format: date-time
+          title: Createdat
       type: object
       required:
       - id
+      - stylistId
+      - serviceId
       - status
-      - expiresAt
+      - startTime
+      - endTime
+      - createdAt
       title: ReservationRead
     ReservationStatus:
       type: string
       enum:
       - pending_verification
       - confirmed
+      - completed
       - cancelled
       - expired
       title: ReservationStatus
