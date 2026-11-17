@@ -88,12 +88,12 @@ docker compose down
 
 ```powershell
    docker compose up -d db
-   $env:DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau"
+   $env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
    $env:JWT_SECRET = "any-local-development-secret-of-32-plus-chars"
    uv run alembic upgrade head
 ```
 
-> If PostgreSQL is also installed natively on Windows, it may already be listening on port `5432`, and `localhost:5432` will reach it instead of the container (you'll see "password authentication failed"). Stop the Windows PostgreSQL service, or change the left side of the `5432:5432` port mapping in `compose.yaml` and use that port in `DATABASE_URL`.
+> Replace `<db_user>` and `<db_pw>` in `DATABASE_URL` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`. If PostgreSQL is also installed natively on Windows, it may already be listening on port `5432`, and `localhost:5432` will reach it instead of the container (you'll see "password authentication failed"). Stop the Windows PostgreSQL service, or change the left side of the `5432:5432` port mapping in `compose.yaml` and use that port in `DATABASE_URL`.
 
 For subsequent schema changes, create a migration after updating the SQLAlchemy models:
 
@@ -124,12 +124,12 @@ To reset the local Compose database and populate it with demo data, run these co
 ```powershell
 docker compose down -v
 docker compose up -d --build
-$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/<db_name>"
+$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
 $env:JWT_SECRET = "local-development-secret-at-least-32-characters"
 uv run python .\src\bookbeau\seed_demo.py
 ```
 
-> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>`, `<db_pw>`, and `<db_name>` with `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` from `.env`.
+> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
 
 The seeder adds staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records. To avoid mixing sample data with real accounts, it only initializes users when the `users` table is empty (or when its demo owner already exists).
 
