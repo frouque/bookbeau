@@ -21,7 +21,7 @@ from bookbeau.models.service import Service, stylist_services
 from bookbeau.models.user import User, UserRole
 from bookbeau.models.working_hours import WorkingHours
 from bookbeau.schemas.reservation import ReservationCreate, ReservationUpdate
-from bookbeau.services.payments import request_deposit
+from bookbeau.services.payments import release_deposit, request_deposit
 from bookbeau.services.users import ensure_can_manage
 
 # How long an unconfirmed reservation holds its slot.
@@ -365,10 +365,13 @@ def _update(
 
 
 def cancel_reservation(db: Session, user: User, reservation_id: int, if_match: str | None) -> None:
-    """Cancelling keeps the row for history and frees the slot."""
+    """Cancelling keeps the row for history, frees the slot and refunds a paid deposit."""
     reservation = get_reservation(db, user, reservation_id)
     _check_version(reservation, if_match)
     _ensure_active(reservation, datetime.now(UTC))
+    # Before changing the reservation: its lookup would otherwise flush that change
+    # outside _commit, which maps the errors.
+    release_deposit(db, reservation.id)
     reservation.status = ReservationStatus.CANCELLED
     _cancel_reminders(db, reservation.id)
     _commit(db)
@@ -384,7 +387,7 @@ def list_salon_reservations(
     """The owner sees the whole salon's reservations; a stylist sees their own.
 
     needs_attention keeps the active ones where an SMS to the client could not
-    be sent or the deposit failed, so staff can step in.
+    be sent or the deposit failed, and any whose refund failed, so staff can step in.
     """
     if user.salon_id != salon_id:
         raise APIError(403, "forbidden", "You can only view your own salon's reservations.")
@@ -399,8 +402,13 @@ def list_salon_reservations(
         query = query.where(Reservation.status == status)
     if needs_attention:
         query = query.outerjoin(Payment).where(
-            Reservation.status.in_((PENDING, CONFIRMED)),
-            or_(Reservation.sms_failed, Payment.status == PaymentStatus.FAILED),
+            or_(
+                and_(
+                    Reservation.status.in_((PENDING, CONFIRMED)),
+                    or_(Reservation.sms_failed, Payment.status == PaymentStatus.FAILED),
+                ),
+                Payment.status == PaymentStatus.REFUND_FAILED,
+            )
         )
     return list(db.scalars(query))
 

@@ -199,3 +199,107 @@ def test_paid_deposit_cannot_be_waived_and_staff_only(client, deposit, checkouts
     url = f"/reservations/{r['id']}/payment/waive"
     assert client.post(url).status_code == 401
     assert client.post(url, headers=make_stylist("alex")["headers"]).status_code == 403
+
+
+# --- Refunds -----------------------------------------------------------------
+
+
+@pytest.fixture
+def refunds(monkeypatch) -> list[dict]:
+    """Every refund the worker makes, as the arguments it passed."""
+    calls = []
+
+    def refund(**kwargs):
+        calls.append(kwargs)
+        return f"re_test_{len(calls)}"
+
+    monkeypatch.setattr(worker.payments, "refund", refund)
+    return calls
+
+
+def _paid(client, setup) -> dict:
+    """A reservation whose $8 deposit was paid through Stripe."""
+    r = book(client, booking(setup)).json()
+    run_worker()
+    paid = session(payment_id(r["id"]), payment_status="paid", payment_intent="pi_test_1")
+    stripe_event(client, "checkout.session.completed", paid)
+    return client.get(f"/reservations/{r['id']}", headers=setup["owner"]["headers"]).json()
+
+
+def _cancel(client, setup, r: dict) -> None:
+    headers = {**setup["owner"]["headers"], "If-Match": str(r["version"])}
+    assert client.delete(f"/reservations/{r['id']}", headers=headers).status_code == 204
+
+
+def test_cancelling_refunds_a_paid_deposit(client, deposit, checkouts, refunds):
+    r = _paid(client, deposit)
+    assert r["payment"]["status"] == "paid"
+    _cancel(client, deposit, r)
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunding"
+
+    run_worker()
+    [call] = refunds
+    assert call["payment_intent_id"] == "pi_test_1"
+    assert call["idempotency_key"].startswith("outbox-")
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"
+    with SessionLocal() as db:
+        assert db.get(Payment, payment_id(r["id"])).refund_id == "re_test_1"
+
+    # A redelivered "paid" event doesn't trigger a second refund.
+    paid = session(payment_id(r["id"]), payment_status="paid", payment_intent="pi_test_1")
+    stripe_event(client, "checkout.session.completed", paid)
+    run_worker()
+    assert len(refunds) == 1
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"
+
+
+def test_cancelling_stops_collecting_an_unpaid_deposit(client, deposit, checkouts, refunds):
+    r = book(client, booking(deposit)).json()
+    run_worker()
+    _cancel(client, deposit, client.get(f"/reservations/{r['id']}", headers=deposit["owner"]["headers"]).json())
+    payment = client.get(f"/reservations/{r['id']}/payment").json()
+    assert payment["status"] == "cancelled"
+    assert payment["checkoutUrl"] is None
+    run_worker()
+    assert refunds == []
+    resp = client.post(f"/reservations/{r['id']}/payment/waive", headers=deposit["owner"]["headers"])
+    assert resp.status_code == 409
+
+
+def test_paying_after_cancelling_is_refunded(client, deposit, checkouts, refunds):
+    r = book(client, booking(deposit)).json()
+    run_worker()
+    _cancel(client, deposit, client.get(f"/reservations/{r['id']}", headers=deposit["owner"]["headers"]).json())
+    # The client still pays at the link they already had.
+    paid = session(payment_id(r["id"]), payment_status="paid", payment_intent="pi_late")
+    stripe_event(client, "checkout.session.completed", paid)
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunding"
+    run_worker()
+    assert [c["payment_intent_id"] for c in refunds] == ["pi_late"]
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"
+
+
+def test_failed_refund_needs_attention_and_can_be_retried(client, deposit, checkouts, refunds, monkeypatch):
+    owner = deposit["owner"]
+    r = _paid(client, deposit)
+    _cancel(client, deposit, r)
+
+    def reject(**kwargs):
+        raise PermanentError("Stripe error: charge disputed")
+
+    real_refund = worker.payments.refund
+    monkeypatch.setattr(worker.payments, "refund", reject)
+    run_worker()
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refund_failed"
+
+    # Flagged although the reservation is cancelled.
+    url = f"/salons/{owner['salonId']}/reservations"
+    flagged = client.get(url, params={"needsAttention": "true"}, headers=owner["headers"]).json()
+    assert [x["id"] for x in flagged] == [r["id"]]
+
+    monkeypatch.setattr(worker.payments, "refund", real_refund)
+    resp = client.post(f"/reservations/{r['id']}/payment/retry", headers=owner["headers"])
+    assert resp.json()["status"] == "refunding"
+    run_worker()
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"
+    assert client.get(url, params={"needsAttention": "true"}, headers=owner["headers"]).json() == []

@@ -12,6 +12,7 @@ from bookbeau.db.base import Base
 class OutboxKind(enum.StrEnum):
     SMS = "sms"
     PAYMENT = "payment"
+    REFUND = "refund"
 
 
 class OutboxStatus(enum.StrEnum):

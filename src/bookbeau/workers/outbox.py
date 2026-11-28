@@ -95,14 +95,33 @@ def _create_checkout(db: Session, message: OutboxMessage, now: datetime) -> bool
     return True
 
 
+def _refund(db: Session, message: OutboxMessage) -> bool:
+    """Returns False when there is nothing left to refund."""
+    payment = db.get(Payment, message.payload["payment_id"], with_for_update=True)
+    if payment is None or payment.status != PaymentStatus.REFUNDING:
+        return False
+    payment.refund_id = payments.refund(
+        payment_id=payment.id,
+        payment_intent_id=payment.payment_intent_id,
+        # Same key on every retry of this row: Stripe never refunds twice.
+        idempotency_key=f"outbox-{message.id}",
+    )
+    payment.status = PaymentStatus.REFUNDED
+    return True
+
+
 def _give_up(db: Session, message: OutboxMessage, error: str) -> None:
     message.status = OutboxStatus.FAILED
     message.last_error = error
     logger.warning("Gave up on outbox %s (%s): %s", message.id, message.kind, error)
-    if message.kind == OutboxKind.PAYMENT:
+    if message.kind in (OutboxKind.PAYMENT, OutboxKind.REFUND):
         payment = db.get(Payment, message.payload["payment_id"], with_for_update=True)
-        if payment is not None and payment.status == PaymentStatus.PENDING:
+        if payment is None:
+            return
+        if message.kind == OutboxKind.PAYMENT and payment.status == PaymentStatus.PENDING:
             payment.status = PaymentStatus.FAILED
+        elif message.kind == OutboxKind.REFUND and payment.status == PaymentStatus.REFUNDING:
+            payment.status = PaymentStatus.REFUND_FAILED
 
 
 def _forget_code(message: OutboxMessage) -> None:
@@ -117,8 +136,10 @@ def _process(db: Session, message: OutboxMessage, now: datetime) -> None:
     try:
         if message.kind == OutboxKind.SMS:
             done = _send_sms(db, message, now)
-        else:
+        elif message.kind == OutboxKind.PAYMENT:
             done = _create_checkout(db, message, now)
+        else:
+            done = _refund(db, message)
     except SQLAlchemyError:
         raise  # our own database, not the foreign service: handled by run()
     except PermanentError as exc:

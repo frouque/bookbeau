@@ -130,7 +130,8 @@ def update_reservation(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Cancel a reservation (owner, or its stylist)",
     description=(
-        "Marks it cancelled and frees the slot; the record is kept. "
+        "Marks it cancelled and frees the slot; the record is kept. A paid deposit is "
+        "refunded, and an unpaid one is no longer collected. "
         "Requires If-Match with the version you read; 412 if it changed since."
     ),
 )
@@ -153,7 +154,7 @@ def get_payment(reservation_id: int, db: DbSession) -> Payment:
 @router.post(
     "/reservations/{reservation_id}/payment/retry",
     response_model=PaymentRead,
-    summary="Retry a failed deposit with a new checkout (owner, or its stylist)",
+    summary="Retry a failed deposit checkout or refund (owner, or its stylist)",
 )
 def retry_payment(reservation_id: int, db: DbSession, user: CurrentUser) -> Payment:
     reservation = reservation_service.get_reservation(db, user, reservation_id)

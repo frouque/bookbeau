@@ -163,7 +163,7 @@ One API instance serves many salons. Each salon's frontend is configured with it
 | Feedback | `GET/POST /salons/{salonId}/feedback`, `GET /stylists/{stylistId}/feedback`, `PUT/DELETE /feedback/{feedbackId}` | Anyone can post; the owner or the stylist it is about can edit or delete |
 | Media | `GET /salons/{salonId}/media`, `POST /media`, `GET /stylists/{stylistId}/media`, `PUT/DELETE /media/{mediaId}` | That stylist or the owner; salon-wide posts are owner only |
 | Reservations | `POST /reservations`, `POST /reservations/{reservationId}/confirm`, `GET /stylists/{stylistId}/reservations`, `GET /salons/{salonId}/reservations`, `GET/PUT/DELETE /reservations/{reservationId}` | Anyone can book and confirm; the owner or the reservation's stylist can view, reschedule or cancel |
-| Deposits | `GET /reservations/{reservationId}/payment`, `POST /reservations/{reservationId}/payment/retry`, `POST /reservations/{reservationId}/payment/waive`, `POST /webhooks/stripe` | Anyone can view; the owner or the reservation's stylist can retry or waive; Stripe calls the webhook |
+| Deposits | `GET /reservations/{reservationId}/payment`, `POST /reservations/{reservationId}/payment/retry`, `POST /reservations/{reservationId}/payment/waive`, `POST /webhooks/stripe` | Anyone can view; the owner or the reservation's stylist can retry (a checkout or refund) or waive; Stripe calls the webhook |
 
 `GET` routes are public, except the reservation routes that show who booked (`GET /salons/{salonId}/reservations` and `GET /reservations/{reservationId}`). A service, media post, feedback entry or reservation belonging to another salon returns `404`.
 
@@ -190,8 +190,9 @@ One API instance serves many salons. Each salon's frontend is configured with it
 - **Verification code**: texted right away. Its code is masked in the outbox once sent.
 - **Reminder**: when a reservation is confirmed, a reminder is scheduled for 24 hours before the appointment. Rescheduling moves it; cancelling drops it.
 - **Deposit**: if the salon's `depositPercent` is above 0, that share of the service's price is requested through a Stripe Checkout page. Clients find the page's link with `GET /reservations/{reservationId}/payment` (also included in the reservation). Stripe reports the result to `POST /webhooks/stripe`: paid, or failed if the page expires unpaid after 30 minutes.
+- **Refund**: cancelling a reservation (`DELETE`) refunds a paid deposit in full, and stops collecting an unpaid one (its status becomes `cancelled`). A client who pays after the reservation was cancelled or its hold ran out is refunded too.
 
-When something fails, the reservation shows `"smsFailed": true` or a `failed` payment, and `GET /salons/{salonId}/reservations?needsAttention=true` lists it for the owner and the stylist. The stylist can then contact the client and confirm the reservation for them (`POST /reservations/{reservationId}/confirm` with their token and no code), and retry (`POST /reservations/{reservationId}/payment/retry`) or waive (`POST /reservations/{reservationId}/payment/waive`) the deposit.
+When something fails, the reservation shows `"smsFailed": true` or a `failed` or `refund_failed` payment, and `GET /salons/{salonId}/reservations?needsAttention=true` lists it for the owner and the stylist. The stylist can then contact the client and confirm the reservation for them (`POST /reservations/{reservationId}/confirm` with their token and no code), and retry (`POST /reservations/{reservationId}/payment/retry`) or waive (`POST /reservations/{reservationId}/payment/waive`) the deposit. Retrying a `refund_failed` deposit tries the refund again.
 
 #### Using real Twilio and Stripe test accounts
 

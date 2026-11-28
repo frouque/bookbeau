@@ -16,15 +16,31 @@ def deposit_cents(price: Decimal, deposit_percent: int) -> int:
     return int((price * deposit_percent).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
-def _queue_checkout(db: Session, payment: Payment) -> None:
-    """The outbox worker creates the Stripe Checkout; the API never calls Stripe itself."""
+# Statuses in which the deposit's money has been received.
+_MONEY_RECEIVED = (
+    PaymentStatus.PAID,
+    PaymentStatus.REFUNDING,
+    PaymentStatus.REFUNDED,
+    PaymentStatus.REFUND_FAILED,
+)
+
+
+def _queue(db: Session, payment: Payment, kind: OutboxKind) -> None:
+    """The outbox worker makes the Stripe call; the API never calls Stripe itself."""
     db.add(
         OutboxMessage(
-            reservation_id=payment.reservation_id,
-            kind=OutboxKind.PAYMENT,
-            payload={"payment_id": payment.id},
+            reservation_id=payment.reservation_id, kind=kind, payload={"payment_id": payment.id}
         )
     )
+
+
+def _queue_checkout(db: Session, payment: Payment) -> None:
+    _queue(db, payment, OutboxKind.PAYMENT)
+
+
+def _queue_refund(db: Session, payment: Payment) -> None:
+    payment.status = PaymentStatus.REFUNDING
+    _queue(db, payment, OutboxKind.REFUND)
 
 
 def request_deposit(db: Session, reservation: Reservation, price: Decimal, deposit_percent: int) -> None:
@@ -55,11 +71,36 @@ def _lock_payment(db: Session, reservation_id: int) -> Payment:
     return payment
 
 
+def release_deposit(db: Session, reservation_id: int) -> None:
+    """The reservation is being cancelled: refund a paid deposit and stop
+    collecting an unpaid one. Joins the caller's transaction without committing."""
+    payment = db.scalar(
+        select(Payment).where(Payment.reservation_id == reservation_id).with_for_update()
+    )
+    if payment is None:
+        return
+    if payment.status == PaymentStatus.PAID:
+        _queue_refund(db, payment)
+    elif payment.status in (
+        PaymentStatus.PENDING,
+        PaymentStatus.AWAITING_PAYMENT,
+        PaymentStatus.FAILED,
+    ):
+        # If the client still pays at the old link, the webhook refunds it.
+        payment.status = PaymentStatus.CANCELLED
+        payment.checkout_url = None
+
+
 def retry_payment(db: Session, reservation: Reservation) -> Payment:
-    """Create a new checkout for a deposit whose checkout failed or expired."""
+    """Retry what failed: a new checkout for a deposit whose checkout failed or
+    expired, or the refund Stripe would not make."""
     payment = _lock_payment(db, reservation.id)
+    if payment.status == PaymentStatus.REFUND_FAILED:
+        _queue_refund(db, payment)
+        db.commit()
+        return payment
     if payment.status != PaymentStatus.FAILED:
-        raise APIError(409, "payment_not_failed", "Only a failed deposit can be retried.")
+        raise APIError(409, "payment_not_failed", "Only a failed deposit or refund can be retried.")
     if not reservation.holds_slot(datetime.now(UTC)):
         raise APIError(409, "not_active", "The reservation is no longer pending or confirmed.")
     payment.status = PaymentStatus.PENDING
@@ -72,8 +113,10 @@ def retry_payment(db: Session, reservation: Reservation) -> Payment:
 
 def waive_payment(db: Session, reservation: Reservation) -> Payment:
     payment = _lock_payment(db, reservation.id)
-    if payment.status == PaymentStatus.PAID:
+    if payment.status in _MONEY_RECEIVED:
         raise APIError(409, "payment_already_paid", "The deposit has already been paid.")
+    if payment.status == PaymentStatus.CANCELLED:
+        raise APIError(409, "not_active", "The reservation was cancelled.")
     payment.status = PaymentStatus.WAIVED
     db.commit()
     return payment
@@ -91,9 +134,15 @@ def handle_stripe_event(db: Session, event: dict[str, Any]) -> None:
         return
 
     if event["type"] == "checkout.session.completed":
-        if session.get("payment_status") == "paid":
+        # Skip a redelivered event, so a refund is never queued twice.
+        if session.get("payment_status") == "paid" and payment.status not in _MONEY_RECEIVED:
             # Even if staff waived it meanwhile: the money was received.
             payment.status = PaymentStatus.PAID
+            payment.payment_intent_id = session.get("payment_intent")
+            reservation = db.get(Reservation, payment.reservation_id)
+            if not reservation.holds_slot(datetime.now(UTC)):
+                # Paid after the booking was cancelled or its hold ran out: give it back.
+                _queue_refund(db, payment)
     elif (
         payment.status == PaymentStatus.AWAITING_PAYMENT
         and payment.checkout_session_id == session["id"]

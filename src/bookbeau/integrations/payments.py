@@ -80,6 +80,27 @@ def create_checkout(
     return Checkout(session.id, session.url)
 
 
+def refund(*, payment_id: int, payment_intent_id: str | None, idempotency_key: str) -> str:
+    """Refund a paid deposit in full; returns Stripe's refund id.
+
+    Retrying with the same idempotency_key returns the same refund instead of
+    refunding twice.
+    """
+    if settings.payments_backend == "console":
+        logger.info("Refund for payment %s", payment_id)
+        return f"re_console_{payment_id}"
+    if not payment_intent_id:
+        raise PermanentError("Stripe error: no payment to refund")
+    try:
+        result = _client().v1.refunds.create(
+            {"payment_intent": payment_intent_id}, {"idempotency_key": idempotency_key}
+        )
+    except (stripe.InvalidRequestError, stripe.AuthenticationError, stripe.PermissionError) as exc:
+        # E.g. already refunded or disputed: retrying won't help.
+        raise PermanentError(f"Stripe error: {exc.user_message or exc}") from exc
+    return result.id
+
+
 def parse_webhook(payload: bytes, signature: str | None) -> dict[str, Any]:
     """Check the Stripe-Signature header and return the event.
 
