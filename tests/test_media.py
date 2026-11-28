@@ -19,7 +19,7 @@ def test_stylist_posts_own_media(client, stylist):
     assert resp.json()["caption"] == "New caption"
 
     assert client.delete(f"/media/{post['id']}", headers=stylist["headers"]).status_code == 204
-    assert client.get("/media").json() == []
+    assert client.get(f"/salons/{stylist['salonId']}/media").json() == []
 
 
 def test_stylist_cannot_post_for_others_or_salon(client, stylist, make_stylist):

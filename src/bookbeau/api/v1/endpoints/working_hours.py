@@ -28,6 +28,6 @@ def list_working_hours(stylist_id: int, db: DbSession) -> list[WorkingHours]:
 def set_working_hours(
     stylist_id: int, blocks: list[WorkingHoursBlock], db: DbSession, user: CurrentUser
 ) -> list[WorkingHours]:
-    ensure_can_manage(user, stylist_id)
-    get_user(db, stylist_id)
+    stylist = get_user(db, stylist_id)
+    ensure_can_manage(user, stylist.salon_id, stylist_id)
     return hours_service.set_working_hours(db, stylist_id, blocks)

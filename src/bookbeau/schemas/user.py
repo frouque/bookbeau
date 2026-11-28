@@ -21,6 +21,7 @@ class UserPublic(APIModel):
     """What anyone can see about a staff member (no email)."""
 
     id: int
+    salon_id: int
     display_name: str
     role: UserRole
 

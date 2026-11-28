@@ -8,17 +8,17 @@ from bookbeau.schemas.feedback import FeedbackCreate, FeedbackUpdate
 from bookbeau.services.users import ensure_can_manage, ensure_stylist_exists
 
 
-def list_feedback(db: Session, stylist_id: int | None = None) -> list[Feedback]:
-    query = select(Feedback).order_by(Feedback.id)
+def list_feedback(db: Session, salon_id: int, stylist_id: int | None = None) -> list[Feedback]:
+    query = select(Feedback).where(Feedback.salon_id == salon_id).order_by(Feedback.id)
     if stylist_id is not None:
         query = query.where(Feedback.stylist_id == stylist_id)
     return list(db.scalars(query))
 
 
-def create_feedback(db: Session, data: FeedbackCreate) -> Feedback:
+def create_feedback(db: Session, salon_id: int, data: FeedbackCreate) -> Feedback:
     if data.stylist_id is not None:
-        ensure_stylist_exists(db, data.stylist_id)
-    feedback = Feedback(**data.model_dump(by_alias=False))
+        ensure_stylist_exists(db, salon_id, data.stylist_id)
+    feedback = Feedback(salon_id=salon_id, **data.model_dump(by_alias=False))
     db.add(feedback)
     db.commit()
     return feedback
@@ -26,10 +26,11 @@ def create_feedback(db: Session, data: FeedbackCreate) -> Feedback:
 
 def _get_managed_feedback(db: Session, user: User, feedback_id: int) -> Feedback:
     feedback = db.get(Feedback, feedback_id)
-    if feedback is None:
+    # Another salon's feedback is reported as not found.
+    if feedback is None or feedback.salon_id != user.salon_id:
         raise not_found("Feedback")
     # Only the owner and the stylist the feedback is about may moderate it.
-    ensure_can_manage(user, feedback.stylist_id)
+    ensure_can_manage(user, feedback.salon_id, feedback.stylist_id)
     return feedback
 
 

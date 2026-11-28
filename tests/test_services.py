@@ -19,11 +19,11 @@ def test_owner_manages_catalog(client, owner):
     assert resp.status_code == 200
     assert resp.json()["price"] == "40.00"
 
-    assert client.get("/services").json()[0]["price"] == "40.00"
+    assert client.get(f"/salons/{owner['salonId']}/services").json()[0]["price"] == "40.00"
 
     resp = client.delete(f"/services/{created['id']}", headers=owner["headers"])
     assert resp.status_code == 204
-    assert client.get("/services").json() == []
+    assert client.get(f"/salons/{owner['salonId']}/services").json() == []
 
 
 def test_price_keeps_exact_decimal_value(client, owner):
@@ -31,10 +31,19 @@ def test_price_keeps_exact_decimal_value(client, owner):
     assert created["price"] == "19.99"
 
 
+def test_price_is_returned_as_stored(client, owner):
+    created = _create(client, owner, {**NAILS, "price": "25"})
+    assert created["price"] == "25.00"
+    resp = client.put(f"/services/{created['id']}", json={**NAILS, "price": "30.5"}, headers=owner["headers"])
+    assert resp.json()["price"] == "30.50"
+    assert client.get(f"/salons/{owner['salonId']}/services").json()[0]["price"] == "30.50"
+
+
 def test_invalid_service_is_rejected(client, owner):
     for bad in (
         {**CUT, "price": "-1"},
         {**CUT, "price": "10.999"},
+        {**CUT, "price": "100000000"},
         {**CUT, "durationMinutes": 0},
         {**CUT, "name": ""},
     ):
