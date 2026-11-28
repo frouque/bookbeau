@@ -305,3 +305,24 @@ def test_booking_aborted_by_a_deadlock_is_retried(client, setup, monkeypatch):
     resp = book(client, booking(setup))
     assert resp.status_code == 201
     assert len(calls) == 2
+
+
+def test_past_confirmed_reservations_are_listed_as_completed(client, setup):
+    owner = setup["owner"]
+    r = book(client, booking(setup)).json()
+    client.post(f"/reservations/{r['id']}/confirm", json={"code": sms_code(r["id"])})
+    # Move it into the past (the API only books future times).
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.execute(
+            update(Reservation)
+            .where(Reservation.id == r["id"])
+            .values(start_time=now - timedelta(hours=2), end_time=now - timedelta(hours=1))
+        )
+        db.commit()
+
+    [listed] = client.get(f"/salons/{owner['salonId']}/reservations", headers=owner["headers"]).json()
+    assert listed["status"] == "completed"
+    resp = client.delete(f"/reservations/{r['id']}", headers=if_match(listed["version"], owner["headers"]))
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "not_active"

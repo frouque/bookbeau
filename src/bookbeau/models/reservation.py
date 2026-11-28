@@ -6,7 +6,6 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
-    SmallInteger,
     String,
     and_,
     exists,
@@ -25,6 +24,8 @@ from bookbeau.models.payment import Payment
 class ReservationStatus(enum.StrEnum):
     PENDING_VERIFICATION = "pending_verification"
     CONFIRMED = "confirmed"
+    # A confirmed appointment whose end time has passed.
+    COMPLETED = "completed"
     CANCELLED = "cancelled"
     EXPIRED = "expired"
 
@@ -79,7 +80,7 @@ class Reservation(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verification_code_hash: Mapped[str | None] = mapped_column(String(255))
     # Wrong codes entered so far; the slot is released after too many.
-    verification_attempts: Mapped[int] = mapped_column(SmallInteger, default=0)
+    verification_attempts: Mapped[int] = mapped_column(default=0)
     # Client-generated Idempotency-Key header of the POST that created this row.
     idempotency_key: Mapped[str] = mapped_column(String(255), unique=True)
     # SHA-256 of that POST's body: replaying the key with a different body is an error.

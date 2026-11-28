@@ -3,8 +3,8 @@
 Adds the salons table and a salon_id to users, services, feedback, media and
 reservations. Rows that already exist are moved into a "Default salon".
 
-Revision ID: 0003_multi_salon
-Revises: 0002_core_schema
+Revision ID: 0005_multi_salon
+Revises: 0004_completed_status
 Create Date: 2026-11-27
 """
 
@@ -13,8 +13,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = '0003_multi_salon'
-down_revision: Union[str, None] = '0002_core_schema'
+revision: str = '0005_multi_salon'
+down_revision: Union[str, None] = '0004_completed_status'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

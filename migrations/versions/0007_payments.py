@@ -1,7 +1,7 @@
 """Deposits (payments table) and cancellable outbox messages.
 
-Revision ID: 0005_payments
-Revises: 0004_reservation_booking
+Revision ID: 0007_payments
+Revises: 0006_reservation_booking
 Create Date: 2026-11-27
 """
 
@@ -10,8 +10,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = '0005_payments'
-down_revision: Union[str, None] = '0004_reservation_booking'
+revision: str = '0007_payments'
+down_revision: Union[str, None] = '0006_reservation_booking'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

@@ -377,6 +377,21 @@ def cancel_reservation(db: Session, user: User, reservation_id: int, if_match: s
     _commit(db)
 
 
+def _complete_past_reservations(db: Session, salon_id: int) -> None:
+    """Mark the salon's confirmed reservations that have ended as completed."""
+    db.execute(
+        update(Reservation)
+        .where(
+            Reservation.salon_id == salon_id,
+            Reservation.status == CONFIRMED,
+            Reservation.end_time <= datetime.now(UTC),
+        )
+        .values(status=ReservationStatus.COMPLETED, version=Reservation.version + 1)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+
+
 def list_salon_reservations(
     db: Session,
     user: User,
@@ -391,6 +406,7 @@ def list_salon_reservations(
     """
     if user.salon_id != salon_id:
         raise APIError(403, "forbidden", "You can only view your own salon's reservations.")
+    _complete_past_reservations(db, salon_id)
     query = (
         select(Reservation)
         .where(Reservation.salon_id == salon_id)

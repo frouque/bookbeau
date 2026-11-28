@@ -1,7 +1,7 @@
 """Refund deposits of cancelled reservations.
 
-Revision ID: 0006_refunds
-Revises: 0005_payments
+Revision ID: 0008_refunds
+Revises: 0007_payments
 Create Date: 2026-11-28
 """
 
@@ -10,8 +10,8 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = '0006_refunds'
-down_revision: Union[str, None] = '0005_payments'
+revision: str = '0008_refunds'
+down_revision: Union[str, None] = '0007_payments'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

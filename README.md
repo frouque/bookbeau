@@ -39,7 +39,7 @@ Install and start [Docker Desktop](https://www.docker.com/products/docker-deskto
 docker compose up --build
 ```
 
-Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real passwords. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for the three database values and an insecure development `JWT_SECRET`. `JWT_SECRET` signs login tokens and must be at least 32 characters. `CORS_ORIGINS` lists the browser origins (the salon websites) allowed to call the API.
+Compose reads these variables from `.env` and uses them for both the PostgreSQL container and the backend's `DATABASE_URL`. The `.env` file is ignored by Git; do not commit real credentials. If you skip creating `.env`, Compose uses the local-development defaults `bookbeau` for the three database values and an insecure development `JWT_SECRET`. `JWT_SECRET` signs login tokens and must be at least 32 characters. `CORS_ORIGINS` lists the browser origins (the salon websites) allowed to call the API.
 
 The Twilio and Stripe settings in `.env.example` are optional: without them, text messages and deposit checkouts are only logged by the worker (see [Using real Twilio and Stripe test accounts](#using-real-twilio-and-stripe-test-accounts)).
 
@@ -91,12 +91,12 @@ docker compose down
 
 ```powershell
    docker compose up -d db
-   $env:DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau"
+   $env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
    $env:JWT_SECRET = "any-local-development-secret-of-32-plus-chars"
    uv run alembic upgrade head
 ```
 
-> If PostgreSQL is also installed natively on Windows, it may already be listening on port `5432`, and `localhost:5432` will reach it instead of the container (you'll see "password authentication failed"). Stop the Windows PostgreSQL service, or change the left side of the `5432:5432` port mapping in `compose.yaml` and use that port in `DATABASE_URL`.
+> Replace `<db_user>` and `<db_pw>` in `DATABASE_URL` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`. If PostgreSQL is also installed natively on Windows, it may already be listening on port `5432`, and `localhost:5432` will reach it instead of the container (you'll see "password authentication failed"). Stop the Windows PostgreSQL service, or change the left side of the `5432:5432` port mapping in `compose.yaml` and use that port in `DATABASE_URL`.
 
 For subsequent schema changes, create a migration after updating the SQLAlchemy models:
 
@@ -126,15 +126,43 @@ The app is now running at:
 | http://127.0.0.1:8000/redoc | ReDoc docs |
 | http://127.0.0.1:8000/openapi.json | OpenAPI schema |
 
+## Demo Data
+
+To reset the local Compose database and populate it with demo data, run these commands from the repository folder in PowerShell:
+
+```powershell
+docker compose down -v
+docker compose up -d --build
+$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
+$env:JWT_SECRET = "local-development-secret-at-least-32-characters"
+uv run python .\src\bookbeau\seed_demo.py
+```
+
+> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
+
+The seeder creates a "BookBeau Demo Salon" with staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records; other salons in the database are left untouched.
+
+Demo sign-in credentials:
+
+| Account | Email | Password |
+|---|---|---|
+| Salon owner | `owner@demo.bookbeau.example.com` | `DemoPass123!` |
+| Stylist | `ava@demo.bookbeau.example.com` | `DemoPass123!` |
+| Stylist | `mia@demo.bookbeau.example.com` | `DemoPass123!` |
+
+Use these credentials only in a local/demo database.
+
 ## Running Tests
 
 The tests run against a real PostgreSQL database whose name must end in `_test`; it is created if missing, migrated to the latest schema, and emptied after every test. They never contact Twilio or Stripe. Point `TEST_DATABASE_URL` at it:
 
 ```powershell
 docker compose up -d db
-$env:TEST_DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5432/bookbeau_test"
+$env:TEST_DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau_test"
 uv run pytest
 ```
+
+Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`. The test suite creates the `bookbeau_test` database if it does not exist.
 
 If a native Windows PostgreSQL holds port `5432` (see the note above), run a throwaway database on another port instead:
 
@@ -183,6 +211,8 @@ One API instance serves many salons. Each salon's frontend is configured with it
 
 `GET /stylists/{stylistId}/reservations` lists a stylist's upcoming taken slots without client details, for booking pages.
 
+Once a confirmed reservation's end time has passed, staff listings show it as `completed`; it can no longer be rescheduled or cancelled.
+
 ### Text messages and deposits
 
 `POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
@@ -206,6 +236,8 @@ Set these in `.env`, then restart with `docker compose up --build`:
   ```
 
   It prints a webhook signing secret (`whsec_...`) at startup (also in `docker compose logs stripe-cli`). Put it in `STRIPE_WEBHOOK_SECRET` and restart the backend. Pay with the test card `4242 4242 4242 4242` (any future date and CVC); `4000 0000 0000 0002` is declined.
+
+Reservation requests require an `Idempotency-Key` header, a stylist, a service that stylist offers, a future start time with the salon's local UTC offset, and a phone number in E.164 format. The requested service must fit inside the stylist's working hours. The pending slot is held for 10 minutes; the customer confirms it with the six-digit SMS code, with a maximum of five attempts. Overlapping active reservations return `409 reservation_unavailable`.
 
 ## Project Setup (from scratch)
 
