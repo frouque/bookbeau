@@ -20,6 +20,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The overlap constraint's WHERE clause compares status as the enum, so it
+    # must be dropped while the column changes type, then recreated.
+    op.execute("ALTER TABLE reservations DROP CONSTRAINT excl_reservations_no_overlap")
     op.execute("ALTER TABLE reservations ALTER COLUMN status TYPE text USING status::text")
     op.execute("UPDATE reservations SET status = 'confirmed' WHERE status = 'completed'")
     op.execute(
@@ -32,3 +35,8 @@ def downgrade() -> None:
     )
     op.execute("DROP TYPE reservation_status")
     op.execute("ALTER TYPE reservation_status_old RENAME TO reservation_status")
+    op.execute(
+        "ALTER TABLE reservations ADD CONSTRAINT excl_reservations_no_overlap "
+        "EXCLUDE USING gist (stylist_id WITH =, tstzrange(start_time, end_time) WITH &&) "
+        "WHERE (status IN ('pending_verification', 'confirmed'))"
+    )

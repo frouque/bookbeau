@@ -9,11 +9,13 @@ from bookbeau.db.session import SessionLocal
 from bookbeau.models.feedback import Feedback
 from bookbeau.models.media import Media
 from bookbeau.models.reservation import ContactType, Reservation, ReservationStatus
+from bookbeau.models.salon import Salon
 from bookbeau.models.service import Service, stylist_services
 from bookbeau.models.user import User, UserRole
 from bookbeau.models.working_hours import WorkingHours
 
 DEMO_PASSWORD = "DemoPass123!"
+SALON_NAME = "BookBeau Demo Salon"
 SALON_TIMEZONE = ZoneInfo("America/New_York")
 
 DEMO_USERS = (
@@ -82,7 +84,18 @@ DEMO_MEDIA = (
     ),
 )
 
-def _ensure_users(db: Session) -> dict[str, User]:
+def _ensure_salon(db: Session) -> Salon:
+    """The demo salon: the demo owner's, or a new one. Other salons are left alone."""
+    owner = db.scalar(select(User).where(User.email == DEMO_USERS[0][0]))
+    if owner is not None:
+        return db.get(Salon, owner.salon_id)
+    salon = Salon(name=SALON_NAME, timezone=SALON_TIMEZONE.key, deposit_percent=0)
+    db.add(salon)
+    db.flush()
+    return salon
+
+
+def _ensure_users(db: Session, salon: Salon) -> dict[str, User]:
     users = {
         user.email: user
         for user in db.scalars(
@@ -90,19 +103,11 @@ def _ensure_users(db: Session) -> dict[str, User]:
         )
     }
 
-    if (
-        DEMO_USERS[0][0] not in users
-        and db.scalar(select(User.id).limit(1)) is not None
-    ):
-        raise RuntimeError(
-            "Demo data can only be initialized in an empty database. "
-            "Use a dedicated demo database to avoid mixing sample accounts with real users."
-        )
-
     for email, display_name, role in DEMO_USERS:
         user = users.get(email)
         if user is None:
             user = User(
+                salon_id=salon.id,
                 email=email,
                 password_hash=hash_password(DEMO_PASSWORD),
                 display_name=display_name,
@@ -110,22 +115,28 @@ def _ensure_users(db: Session) -> dict[str, User]:
             )
             db.add(user)
             users[email] = user
-        elif user.display_name != display_name or user.role != role:
+        elif (
+            user.display_name != display_name or user.role != role or user.salon_id != salon.id
+        ):
             raise RuntimeError(f"Existing account {email} does not match the demo seed.")
 
     db.flush()
     return users
 
-def _ensure_services(db: Session) -> dict[str, Service]:
+def _ensure_services(db: Session, salon: Salon) -> dict[str, Service]:
     services = {
         service.name: service
         for service in db.scalars(
-            select(Service).where(Service.name.in_([name for name, *_ in DEMO_SERVICES]))
+            select(Service).where(
+                Service.salon_id == salon.id,
+                Service.name.in_([name for name, *_ in DEMO_SERVICES]),
+            )
         )
     }
     for name, description, duration, price in DEMO_SERVICES:
         if name not in services:
             service = Service(
+                salon_id=salon.id,
                 name=name,
                 description=description,
                 duration_minutes=duration,
@@ -176,10 +187,10 @@ def _ensure_working_hours(db: Session, users: dict[str, User]) -> None:
                     )
                 )
 
-def _ensure_feedback(db: Session, users: dict[str, User]) -> None:
+def _ensure_feedback(db: Session, salon: Salon, users: dict[str, User]) -> None:
     existing = {
         (feedback.stylist_id, feedback.author_name, feedback.rating, feedback.comment)
-        for feedback in db.scalars(select(Feedback))
+        for feedback in db.scalars(select(Feedback).where(Feedback.salon_id == salon.id))
     }
     for email, author_name, rating, comment in DEMO_FEEDBACK:
         stylist_id = users[email].id if email is not None else None
@@ -187,6 +198,7 @@ def _ensure_feedback(db: Session, users: dict[str, User]) -> None:
         if key not in existing:
             db.add(
                 Feedback(
+                    salon_id=salon.id,
                     stylist_id=stylist_id,
                     author_name=author_name,
                     rating=rating,
@@ -194,12 +206,15 @@ def _ensure_feedback(db: Session, users: dict[str, User]) -> None:
                 )
             )
 
-def _ensure_media(db: Session, users: dict[str, User]) -> None:
-    existing = {(media.stylist_id, media.url) for media in db.scalars(select(Media))}
+def _ensure_media(db: Session, salon: Salon, users: dict[str, User]) -> None:
+    existing = {
+        (media.stylist_id, media.url)
+        for media in db.scalars(select(Media).where(Media.salon_id == salon.id))
+    }
     for email, url, caption in DEMO_MEDIA:
         stylist_id = users[email].id if email is not None else None
         if (stylist_id, url) not in existing:
-            db.add(Media(stylist_id=stylist_id, url=url, caption=caption))
+            db.add(Media(salon_id=salon.id, stylist_id=stylist_id, url=url, caption=caption))
 
 def _next_weekday(days_ahead: int) -> date:
     target = datetime.now(SALON_TIMEZONE).date() + timedelta(days=days_ahead)
@@ -208,7 +223,7 @@ def _next_weekday(days_ahead: int) -> date:
     return target
 
 def _ensure_reservations(
-    db: Session, users: dict[str, User], services: dict[str, Service]
+    db: Session, salon: Salon, users: dict[str, User], services: dict[str, Service]
 ) -> None:
     existing_keys = set(
         db.scalars(
@@ -238,6 +253,7 @@ def _ensure_reservations(
         start_time = datetime.combine(_next_weekday(days_ahead), start, tzinfo=SALON_TIMEZONE)
         db.add(
             Reservation(
+                salon_id=salon.id,
                 stylist_id=users[account_emails[stylist_label]].id,
                 service_id=services[service_name].id,
                 customer_name=customer,
@@ -247,20 +263,24 @@ def _ensure_reservations(
                 end_time=start_time + timedelta(minutes=services[service_name].duration_minutes),
                 status=ReservationStatus.CONFIRMED,
                 idempotency_key=key,
+                # Seeded rows weren't created through POST /reservations.
+                request_hash=key,
                 verification_attempts=0,
                 version=1,
             )
         )
 
 def seed_demo_data(db: Session) -> None:
-    """Insert realistic, repeatable demo records without replacing existing data."""
-    users = _ensure_users(db)
-    services = _ensure_services(db)
+    """Insert realistic, repeatable demo records in their own salon, without
+    replacing existing data."""
+    salon = _ensure_salon(db)
+    users = _ensure_users(db, salon)
+    services = _ensure_services(db, salon)
     _ensure_stylist_services(db, users, services)
     _ensure_working_hours(db, users)
-    _ensure_feedback(db, users)
-    _ensure_media(db, users)
-    _ensure_reservations(db, users, services)
+    _ensure_feedback(db, salon, users)
+    _ensure_media(db, salon, users)
+    _ensure_reservations(db, salon, users, services)
 
 def main() -> None:
     with SessionLocal.begin() as db:

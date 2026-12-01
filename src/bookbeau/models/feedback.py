@@ -15,6 +15,9 @@ class Feedback(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    salon_id: Mapped[int] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
     stylist_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )

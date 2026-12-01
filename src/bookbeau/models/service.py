@@ -10,6 +10,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -27,16 +28,21 @@ stylist_services = Table(
 
 
 class Service(Base):
-    """An entry in the salon-wide service catalog."""
+    """An entry in a salon's service catalog."""
 
     __tablename__ = "services"
     __table_args__ = (
         CheckConstraint("duration_minutes > 0", name="ck_services_duration_positive"),
         CheckConstraint("price >= 0", name="ck_services_price_non_negative"),
+        # Names are unique within a salon; two salons may both offer a "Haircut".
+        UniqueConstraint("salon_id", "name", name="uq_services_salon_id_name"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(100), unique=True)
+    salon_id: Mapped[int] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str | None] = mapped_column(Text)
     duration_minutes: Mapped[int]
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))

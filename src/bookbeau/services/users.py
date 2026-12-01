@@ -8,8 +8,8 @@ from bookbeau.models.user import User, UserRole
 from bookbeau.schemas.user import UserCreate
 
 
-def list_users(db: Session) -> list[User]:
-    return list(db.scalars(select(User).order_by(User.id)))
+def list_users(db: Session, salon_id: int) -> list[User]:
+    return list(db.scalars(select(User).where(User.salon_id == salon_id).order_by(User.id)))
 
 
 def get_user(db: Session, user_id: int) -> User:
@@ -19,35 +19,29 @@ def get_user(db: Session, user_id: int) -> User:
     return user
 
 
-def ensure_stylist_exists(db: Session, stylist_id: int) -> None:
-    """For a stylist id given in a request body: unknown ids are a bad request."""
-    if db.get(User, stylist_id) is None:
-        raise APIError(400, "invalid_request", "stylistId does not exist.")
+def ensure_stylist_exists(db: Session, salon_id: int, stylist_id: int) -> None:
+    """For a stylist id given in a request body: ids unknown to this salon are a bad request."""
+    user = db.get(User, stylist_id)
+    if user is None or user.salon_id != salon_id:
+        raise APIError(400, "invalid_request", "stylistId does not exist in this salon.")
 
 
-def ensure_can_manage(user: User, stylist_id: int | None) -> None:
-    """The owner manages everything; a stylist manages only their own data.
+def ensure_can_manage(user: User, salon_id: int, stylist_id: int | None) -> None:
+    """The owner manages everything in their salon; a stylist manages only their own data.
 
     stylist_id None means salon-wide data, which only the owner manages.
     """
-    if user.role == UserRole.OWNER or (stylist_id is not None and stylist_id == user.id):
+    if user.salon_id == salon_id and (
+        user.role == UserRole.OWNER or (stylist_id is not None and stylist_id == user.id)
+    ):
         return
     raise APIError(403, "forbidden", "You can only manage your own data.")
 
 
-def signup(db: Session, data: UserCreate, caller: User | None) -> User:
-    """The first account becomes the owner; after that only the owner can add stylists."""
-    has_users = db.scalar(select(User.id).limit(1)) is not None
-    if not has_users:
-        role = UserRole.OWNER
-    elif caller is None:
-        raise APIError(401, "not_authenticated", "Only the salon owner can create accounts.")
-    elif caller.role != UserRole.OWNER:
-        raise APIError(403, "forbidden", "Only the salon owner can create accounts.")
-    else:
-        role = UserRole.STYLIST
-
+def add_user(db: Session, salon_id: int, data: UserCreate, role: UserRole) -> User:
+    """Add an account to the salon and commit (with anything else pending in the session)."""
     user = User(
+        salon_id=salon_id,
         email=data.email.lower(),
         password_hash=hash_password(data.password),
         display_name=data.display_name,
@@ -56,13 +50,15 @@ def signup(db: Session, data: UserCreate, caller: User | None) -> User:
     db.add(user)
     try:
         db.commit()
-    except IntegrityError as exc:
+    except IntegrityError:
         db.rollback()
-        if "uq_users_single_owner" in str(exc.orig):
-            # Lost a race with another "first" signup.
-            raise APIError(409, "owner_exists", "The salon already has an owner.") from None
         raise APIError(409, "email_taken", "An account with this email already exists.") from None
     return user
+
+
+def signup(db: Session, data: UserCreate, owner: User) -> User:
+    """The owner adds a stylist account to their own salon."""
+    return add_user(db, owner.salon_id, data, UserRole.STYLIST)
 
 
 def authenticate(db: Session, email: str, password: str) -> User:

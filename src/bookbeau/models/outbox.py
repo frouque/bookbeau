@@ -12,12 +12,16 @@ from bookbeau.db.base import Base
 class OutboxKind(enum.StrEnum):
     SMS = "sms"
     PAYMENT = "payment"
+    REFUND = "refund"
 
 
 class OutboxStatus(enum.StrEnum):
     PENDING = "pending"
     SENT = "sent"
+    # Gave up after too many attempts, or the call can never succeed.
     FAILED = "failed"
+    # No longer needed, e.g. the reminder of a cancelled reservation.
+    CANCELLED = "cancelled"
 
 
 def _values(e: type[enum.Enum]) -> list[str]:

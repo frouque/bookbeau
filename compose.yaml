@@ -1,15 +1,24 @@
+# Settings shared by the API and the outbox worker.
+x-app-environment: &app-environment
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bookbeau}:${POSTGRES_PASSWORD:-bookbeau}@db:5432/${POSTGRES_DB:-bookbeau}
+  JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-please}
+  CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:4000"]}
+  SMS_BACKEND: ${SMS_BACKEND:-console}
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+  PAYMENTS_BACKEND: ${PAYMENTS_BACKEND:-console}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  FRONTEND_URL: ${FRONTEND_URL:-http://localhost:4000}
+
 services:
   backend:
     build:
       context: .
       dockerfile: Dockerfile
       target: backend
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-bookbeau}:${POSTGRES_PASSWORD:-bookbeau}@db:5432/${POSTGRES_DB:-bookbeau}
-      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret-change-me-please}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_FROM_NUMBER: ${TWILIO_FROM_NUMBER:-}
+    environment: *app-environment
     ports:
       - "8000:8000"
     depends_on:
@@ -25,6 +34,34 @@ services:
       timeout: 2s
       start_period: 15s
       retries: 3
+
+  # Makes the Twilio and Stripe calls the API queues in the outbox table.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    command: ["python", "-m", "bookbeau.workers.outbox"]
+    environment: *app-environment
+    depends_on:
+      # The backend runs the migrations before it reports healthy.
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  # Forwards Stripe test-mode events to the backend. Start it with:
+  #   docker compose --profile stripe up
+  stripe-cli:
+    image: stripe/stripe-cli:latest
+    profiles: ["stripe"]
+    command: ["listen", "--forward-to", "backend:8000/webhooks/stripe"]
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY:-}
+    depends_on:
+      backend:
+        condition: service_healthy
 
   db:
     image: postgres:16-alpine

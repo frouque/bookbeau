@@ -1,7 +1,7 @@
 [project]
 name = "bookbeau"
 version = "0.1.0"
-description = "A FastAPI application for managing a beauty salon."
+description = "A booking backend shared by many beauty salons."
 readme = "README.md"
 authors = [
     { name = "frouque", email = "54182792+frouque@users.noreply.github.com" },
@@ -15,8 +15,9 @@ dependencies = [
     "sqlalchemy>=2.1.6",
     "pyjwt>=2.15.1",
     "pwdlib[argon2]>=0.3.1",
+    "tzdata>=2026.6",
     "twilio>=9.13.0",
-    "requests>=2.34.2",
+    "stripe>=17.1.0",
 ]
 
 [build-system]

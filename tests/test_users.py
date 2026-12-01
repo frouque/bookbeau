@@ -1,38 +1,25 @@
 from datetime import UTC, datetime, timedelta
-from unittest.mock import Mock
 
 import jwt
-import pytest
-from sqlalchemy.exc import IntegrityError
 
-from bookbeau.core.errors import APIError
-from bookbeau.schemas.user import UserCreate
-from bookbeau.services.users import signup
 from conftest import TEST_JWT_SECRET, bearer
 
 SIGNUP = {"email": "new@salon.com", "password": "a-password", "displayName": "New"}
 
 
-def test_first_signup_becomes_owner(client):
-    resp = client.post("/users/signup", json=SIGNUP)
-    assert resp.status_code == 201
-    body = resp.json()
-    assert body["user"]["role"] == "owner"
-    assert body["tokenType"] == "bearer"
-    assert body["accessToken"]
-    assert "password" not in str(body).lower()
-
-
-def test_signup_after_owner_requires_token(client, owner):
+def test_signup_requires_owner_token(client, owner):
     resp = client.post("/users/signup", json=SIGNUP)
     assert resp.status_code == 401
     assert resp.json()["error"] == "not_authenticated"
 
 
-def test_owner_creates_stylist(client, owner):
+def test_owner_creates_stylist_in_own_salon(client, owner):
     resp = client.post("/users/signup", json=SIGNUP, headers=owner["headers"])
     assert resp.status_code == 201
-    assert resp.json()["user"]["role"] == "stylist"
+    body = resp.json()
+    assert body["user"]["role"] == "stylist"
+    assert body["user"]["salonId"] == owner["salonId"]
+    assert "password" not in str(body).lower()
 
 
 def test_stylist_cannot_create_accounts(client, stylist):
@@ -50,24 +37,10 @@ def test_duplicate_email_is_rejected_case_insensitively(client, owner):
     assert resp.json()["error"] == "email_taken"
 
 
-def test_first_signup_losing_owner_creation_race_is_rejected():
-    db = Mock()
-    db.scalar.return_value = None
-    db.commit.side_effect = IntegrityError(
-        "INSERT INTO users", {}, Exception("uq_users_single_owner")
+def test_signup_validates_input(client, owner):
+    resp = client.post(
+        "/users/signup", json={**SIGNUP, "password": "short"}, headers=owner["headers"]
     )
-    data = UserCreate(**SIGNUP)
-
-    with pytest.raises(APIError) as exc_info:
-        signup(db, data, caller=None)
-
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.error == "owner_exists"
-    db.rollback.assert_called_once()
-
-
-def test_signup_validates_input(client):
-    resp = client.post("/users/signup", json={**SIGNUP, "password": "short"})
     assert resp.status_code == 400
     assert resp.json()["error"] == "invalid_request"
 
@@ -129,7 +102,7 @@ def test_expired_token_is_rejected(client, owner):
 
 
 def test_list_and_get_users_are_public_and_hide_email(client, owner, stylist):
-    resp = client.get("/users")
+    resp = client.get(f"/salons/{owner['salonId']}/users")
     assert resp.status_code == 200
     users = resp.json()
     assert [u["role"] for u in users] == ["owner", "stylist"]

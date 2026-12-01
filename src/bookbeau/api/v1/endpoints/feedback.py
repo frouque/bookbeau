@@ -4,18 +4,20 @@ from bookbeau.api.v1.dependencies import CurrentUser, DbSession
 from bookbeau.models.feedback import Feedback
 from bookbeau.schemas.feedback import FeedbackCreate, FeedbackRead, FeedbackUpdate
 from bookbeau.services import feedback as feedback_service
+from bookbeau.services.salons import get_salon
 from bookbeau.services.users import get_user
 
 router = APIRouter(tags=["Feedback"])
 
 
 @router.get(
-    "/feedback",
+    "/salons/{salon_id}/feedback",
     response_model=list[FeedbackRead],
-    summary="List all feedback (about the salon and every stylist)",
+    summary="List a salon's feedback (about the salon and every stylist)",
 )
-def list_feedback(db: DbSession) -> list[Feedback]:
-    return feedback_service.list_feedback(db)
+def list_feedback(salon_id: int, db: DbSession) -> list[Feedback]:
+    get_salon(db, salon_id)
+    return feedback_service.list_feedback(db, salon_id)
 
 
 @router.get(
@@ -24,18 +26,19 @@ def list_feedback(db: DbSession) -> list[Feedback]:
     summary="List feedback about one stylist",
 )
 def list_stylist_feedback(stylist_id: int, db: DbSession) -> list[Feedback]:
-    get_user(db, stylist_id)
-    return feedback_service.list_feedback(db, stylist_id)
+    stylist = get_user(db, stylist_id)
+    return feedback_service.list_feedback(db, stylist.salon_id, stylist_id)
 
 
 @router.post(
-    "/feedback",
+    "/salons/{salon_id}/feedback",
     response_model=FeedbackRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Leave feedback about the salon or a stylist (no account needed)",
+    summary="Leave feedback about the salon or one of its stylists (no account needed)",
 )
-def create_feedback(data: FeedbackCreate, db: DbSession) -> Feedback:
-    return feedback_service.create_feedback(db, data)
+def create_feedback(salon_id: int, data: FeedbackCreate, db: DbSession) -> Feedback:
+    get_salon(db, salon_id)
+    return feedback_service.create_feedback(db, salon_id, data)
 
 
 @router.put(

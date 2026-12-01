@@ -11,19 +11,22 @@ def _name_taken() -> APIError:
     return APIError(409, "service_exists", "A service with this name already exists.")
 
 
-def list_services(db: Session) -> list[Service]:
-    return list(db.scalars(select(Service).order_by(Service.id)))
+def list_services(db: Session, salon_id: int) -> list[Service]:
+    return list(
+        db.scalars(select(Service).where(Service.salon_id == salon_id).order_by(Service.id))
+    )
 
 
-def get_service(db: Session, service_id: int) -> Service:
+def get_service(db: Session, salon_id: int, service_id: int) -> Service:
+    """A service of this salon; another salon's services are reported as not found."""
     service = db.get(Service, service_id)
-    if service is None:
+    if service is None or service.salon_id != salon_id:
         raise not_found("Service")
     return service
 
 
-def create_service(db: Session, data: ServiceIn) -> Service:
-    service = Service(**data.model_dump(by_alias=False))
+def create_service(db: Session, salon_id: int, data: ServiceIn) -> Service:
+    service = Service(salon_id=salon_id, **data.model_dump(by_alias=False))
     db.add(service)
     try:
         db.commit()
@@ -33,8 +36,8 @@ def create_service(db: Session, data: ServiceIn) -> Service:
     return service
 
 
-def update_service(db: Session, service_id: int, data: ServiceIn) -> Service:
-    service = get_service(db, service_id)
+def update_service(db: Session, salon_id: int, service_id: int, data: ServiceIn) -> Service:
+    service = get_service(db, salon_id, service_id)
     for field, value in data.model_dump(by_alias=False).items():
         setattr(service, field, value)
     try:
@@ -45,9 +48,9 @@ def update_service(db: Session, service_id: int, data: ServiceIn) -> Service:
     return service
 
 
-def delete_service(db: Session, service_id: int) -> None:
+def delete_service(db: Session, salon_id: int, service_id: int) -> None:
     # The database cascade also removes it from every stylist's list.
-    db.delete(get_service(db, service_id))
+    db.delete(get_service(db, salon_id, service_id))
     db.commit()
 
 
@@ -62,9 +65,16 @@ def list_stylist_services(db: Session, stylist_id: int) -> list[Service]:
     )
 
 
-def set_stylist_services(db: Session, stylist_id: int, service_ids: list[int]) -> list[Service]:
+def set_stylist_services(
+    db: Session, salon_id: int, stylist_id: int, service_ids: list[int]
+) -> list[Service]:
+    """Replace the stylist's list; only services from their own salon's catalog are allowed."""
     wanted = set(service_ids)
-    found = set(db.scalars(select(Service.id).where(Service.id.in_(wanted))))
+    found = set(
+        db.scalars(
+            select(Service.id).where(Service.id.in_(wanted), Service.salon_id == salon_id)
+        )
+    )
     if missing := sorted(wanted - found):
         raise APIError(400, "invalid_request", f"Unknown service ids: {missing}.")
 

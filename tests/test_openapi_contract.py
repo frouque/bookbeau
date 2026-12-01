@@ -96,12 +96,9 @@ def test_contract_matches_running_openapi(client):
                 "schema"
             ] == {"$ref": "#/components/schemas/ErrorResponse"}
 
-        if key == ("/users/signup", "post"):
-            assert contract_operation["security"] == [{}, {"HTTPBearer": []}]
-        else:
-            assert contract_operation.get("security") == running_operation.get("security"), (
-                f"Security requirements differ for {key}"
-            )
+        assert contract_operation.get("security") == running_operation.get("security"), (
+            f"Security requirements differ for {key}"
+        )
 
     running_schemas = running["components"]["schemas"]
     contract_schemas = contract["components"]["schemas"]
@@ -118,12 +115,12 @@ def test_contract_matches_running_openapi(client):
 def test_validation_error_response_matches_contract(client):
     contract = _contract()
     error_schema = contract["components"]["schemas"]["ErrorResponse"]
-    documented_response = contract["paths"]["/users/signup"]["post"]["responses"]["400"]
+    documented_response = contract["paths"]["/salons"]["post"]["responses"]["400"]
     assert documented_response["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/ErrorResponse"
     }
 
-    response = client.post("/users/signup", json={})
+    response = client.post("/salons", json={})
     assert response.status_code == 400
     body = response.json()
     assert set(error_schema["required"]) <= body.keys()

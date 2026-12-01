@@ -1,271 +1,328 @@
-from datetime import UTC, datetime, time, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+
+from fastapi.testclient import TestClient
+from psycopg.errors import DeadlockDetected
+from sqlalchemy import select, update
+from sqlalchemy.exc import OperationalError
+
+from bookbeau.db.session import SessionLocal
+from bookbeau.models.outbox import OutboxMessage
+from bookbeau.models.reservation import Reservation
+from bookbeau.services import reservations as reservation_service
+from conftest import MONDAY_9_TO_5, PHONE, book, booking, if_match, monday_at, sms_code
+from main import app
+
+# --- Booking -----------------------------------------------------------------
 
 
-def _start_time() -> datetime:
-    now = datetime.now(UTC)
-    days_until_monday = (-now.weekday()) % 7
-    day = now.date() + timedelta(days=days_until_monday)
-    start = datetime.combine(day, time(11), tzinfo=UTC)
-    return start if start > now else start + timedelta(days=7)
+def test_booking_holds_the_slot_and_queues_the_sms(client, setup):
+    resp = book(client, booking(setup))
+    assert resp.status_code == 201, resp.text
+    r = resp.json()
+    assert r["status"] == "pending_verification"
+    assert r["salonId"] == setup["owner"]["salonId"]
+    assert r["contact"] == {"type": "phone", "value": PHONE}
+    start = datetime.fromisoformat(monday_at(10))
+    assert datetime.fromisoformat(r["startTime"]) == start
+    assert datetime.fromisoformat(r["endTime"]) == start + timedelta(minutes=45)
+    expires = datetime.fromisoformat(r["expiresAt"])
+    assert timedelta(minutes=14) < expires - datetime.now(UTC) <= timedelta(minutes=15)
+
+    with SessionLocal() as db:
+        message = db.scalar(select(OutboxMessage).where(OutboxMessage.reservation_id == r["id"]))
+    assert message.payload["to"] == PHONE
+    assert message.status == "pending"
+    body = message.payload["body"]
+    assert body.startswith("salon: your code is ")
+    assert "Haircut with sam on Mon" in body and "at 10:00" in body
 
 
-def _prepare_booking(client, owner, stylist):
-    service_response = client.post(
-        "/services",
-        json={"name": "Reservation test", "durationMinutes": 45, "price": "35.00"},
-        headers=owner["headers"],
-    )
-    assert service_response.status_code == 201
-    service = service_response.json()
-
-    assigned = client.put(
-        f"/stylists/{stylist['id']}/services",
-        json={"serviceIds": [service["id"]]},
-        headers=stylist["headers"],
-    )
-    assert assigned.status_code == 200
-
-    start = _start_time()
-    hours = client.put(
-        f"/stylists/{stylist['id']}/working-hours",
-        json=[{"weekday": start.weekday(), "startTime": "09:00", "endTime": "17:00"}],
-        headers=stylist["headers"],
-    )
-    assert hours.status_code == 200
-    return {
-        "stylistId": stylist["id"],
-        "serviceId": service["id"],
-        "customerName": "Jane Customer",
-        "phone": "+14155552671",
-        "startTime": start.isoformat(),
-    }
+def test_overlapping_booking_is_rejected(client, setup):
+    assert book(client, booking(setup, monday_at(10))).status_code == 201
+    resp = book(client, booking(setup, monday_at(10, 30)))
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "slot_unavailable"
+    # Back to back is fine.
+    assert book(client, booking(setup, monday_at(10, 45))).status_code == 201
 
 
-def _request_reservation(client, data, key="reservation-1"):
-    return client.post(
-        "/reservations",
-        json=data,
-        headers={"Idempotency-Key": key},
-    )
-
-
-def test_list_reservations_includes_status_and_filters_by_stylist(
-    client, owner, stylist, make_stylist, monkeypatch
-):
-    sent = []
-    monkeypatch.setattr(
-        "bookbeau.services.reservations.send_verification_code",
-        lambda phone, code: sent.append((phone, code)),
-    )
-    data = _prepare_booking(client, owner, stylist)
-    first_response = _request_reservation(client, data, "first-reservation")
-    assert first_response.status_code == 201, first_response.text
-    first = first_response.json()
-    verified = client.post(
-        f"/reservations/{first['id']}/verify", json={"code": sent[0][1]}
-    )
-    assert verified.status_code == 200
-
-    second_stylist = make_stylist("alex")
-    services = client.put(
-        f"/stylists/{second_stylist['id']}/services",
-        json={"serviceIds": [data["serviceId"]]},
-        headers=second_stylist["headers"],
-    )
-    assert services.status_code == 200, services.text
-    start = datetime.fromisoformat(data["startTime"])
-    hours = client.put(
-        f"/stylists/{second_stylist['id']}/working-hours",
-        json=[{"weekday": start.weekday(), "startTime": "09:00", "endTime": "17:00"}],
-        headers=second_stylist["headers"],
-    )
-    assert hours.status_code == 200, hours.text
-    second_data = {**data, "stylistId": second_stylist["id"]}
-    second_response = _request_reservation(client, second_data, "second-reservation")
-    assert second_response.status_code == 201, second_response.text
-    second = second_response.json()
-
-    all_reservations = client.get("/reservations")
-    stylist_reservations = client.get(f"/reservations/{second_stylist['id']}")
-
-    assert all_reservations.status_code == 200
-    all_results = all_reservations.json()
-    assert [
-        (reservation["id"], reservation["status"])
-        for reservation in all_results
-    ] == [(first["id"], "confirmed"), (second["id"], "pending_verification")]
-    assert all_results[0]["stylistId"] == stylist["id"]
-    assert all_results[0]["serviceId"] == data["serviceId"]
-    assert all_results[0]["startTime"] == data["startTime"]
-    assert all_results[0]["endTime"]
-    assert all_results[0]["createdAt"]
-    assert stylist_reservations.status_code == 200
-    assert [
-        (reservation["id"], reservation["status"])
-        for reservation in stylist_reservations.json()
-    ] == [(second["id"], "pending_verification")]
-    stylist_result = client.get(f"/reservations/{stylist['id']}").json()
-    assert len(stylist_result) == 1
-    reservation = stylist_result[0]
-    assert reservation["id"] == first["id"]
-    assert reservation["stylistId"] == stylist["id"]
-    assert reservation["serviceId"] == data["serviceId"]
-    assert reservation["status"] == "confirmed"
-    assert reservation["startTime"] == data["startTime"]
-    assert reservation["endTime"]
-    assert reservation["createdAt"]
-    assert reservation["expiresAt"] is None
-
-
-def test_list_reservations_for_unknown_stylist_returns_404(client):
-    response = client.get("/reservations/999")
-
-    assert response.status_code == 404
-
-
-def test_confirmed_reservation_becomes_completed_after_end_time(
-    client, owner, stylist, monkeypatch
-):
-    sent = []
-    monkeypatch.setattr(
-        "bookbeau.services.reservations.send_verification_code",
-        lambda phone, code: sent.append((phone, code)),
-    )
-    data = _prepare_booking(client, owner, stylist)
-    response = _request_reservation(client, data)
-    assert response.status_code == 201, response.text
-    reservation = response.json()
-    verified = client.post(
-        f"/reservations/{reservation['id']}/verify", json={"code": sent[0][1]}
-    )
-    assert verified.status_code == 200
-
-    original_datetime = datetime
-
-    class FutureDateTime(original_datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return original_datetime.now(tz) + timedelta(days=30)
-
-    monkeypatch.setattr("bookbeau.services.reservations.datetime", FutureDateTime)
-
-    stylist_list = client.get(f"/reservations/{stylist['id']}")
-    listed = client.get("/reservations")
-
-    assert stylist_list.status_code == 200
-    assert stylist_list.json()[0]["status"] == "completed"
-    assert listed.status_code == 200
-    assert listed.json()[0]["status"] == "completed"
-
-
-def test_request_and_verify_reservation(client, owner, stylist, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        "bookbeau.services.reservations.send_verification_code",
-        lambda phone, code: sent.append((phone, code)),
-    )
-    data = _prepare_booking(client, owner, stylist)
-
-    response = _request_reservation(client, data)
-
-    assert response.status_code == 201, response.text
-    pending = response.json()
-    assert pending["stylistId"] == data["stylistId"]
-    assert pending["serviceId"] == data["serviceId"]
-    assert pending["status"] == "pending_verification"
-    assert pending["startTime"] == data["startTime"]
-    assert pending["endTime"]
-    assert pending["createdAt"]
-    assert pending["expiresAt"] is not None
-    assert sent[0][0] == data["phone"]
-    assert len(sent[0][1]) == 6
-
-    response = client.post(
-        f"/reservations/{pending['id']}/verify",
-        json={"code": sent[0][1]},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "confirmed"
-    assert response.json()["expiresAt"] is None
-
-
-def test_reservation_idempotency_and_overlap_conflict(client, owner, stylist, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        "bookbeau.services.reservations.send_verification_code",
-        lambda phone, code: sent.append((phone, code)),
-    )
-    data = _prepare_booking(client, owner, stylist)
-
-    first = _request_reservation(client, data, "same-key")
-    retry = _request_reservation(client, data, "same-key")
-    conflict = _request_reservation(client, data, "another-key")
-    reused_key = _request_reservation(
-        client, {**data, "customerName": "Different customer"}, "same-key"
-    )
-
-    assert first.status_code == retry.status_code == 201
-    assert first.json()["id"] == retry.json()["id"]
-    assert len(sent) == 1
-    assert conflict.status_code == 409
-    assert conflict.json()["error"] == "reservation_unavailable"
-    assert reused_key.status_code == 409
-    assert reused_key.json()["error"] == "idempotency_key_reused"
-
-
-def test_verification_attempt_limit_expires_reservation(client, owner, stylist, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        "bookbeau.services.reservations.send_verification_code",
-        lambda phone, code: sent.append((phone, code)),
-    )
-    data = _prepare_booking(client, owner, stylist)
-    pending = _request_reservation(client, data).json()
-    wrong_code = f"{(int(sent[0][1]) + 1) % 1_000_000:06}"
-
-    responses = [
-        client.post(f"/reservations/{pending['id']}/verify", json={"code": wrong_code})
-        for _ in range(5)
+def test_invalid_bookings(client, setup, make_stylist):
+    other = make_stylist("alex")  # offers nothing
+    cases = [
+        (booking(setup, contact={"type": "phone", "value": "514-555-0123"}), "invalid_request"),
+        (booking(setup, contact={"type": "email", "value": "jane@example.com"}), "invalid_request"),
+        (booking(setup, start=monday_at(10)[:19]), "invalid_request"),  # no UTC offset
+        (booking(setup, customerName=""), "invalid_request"),
+        (booking(setup, stylistId=999), "invalid_request"),
+        (booking(setup, stylistId=other["id"]), "invalid_request"),
+        (booking(setup, serviceId=999), "invalid_request"),
+        (booking(setup, start="2020-01-06T10:00:00-05:00"), "invalid_request"),
+        (booking(setup, start=monday_at(8)), "outside_working_hours"),
+        (booking(setup, start=monday_at(16, 30)), "outside_working_hours"),  # ends 17:15
+        (booking(setup, start=monday_at(10, plus_days=1)), "outside_working_hours"),  # Tuesday
     ]
-
-    assert [response.status_code for response in responses] == [400, 400, 400, 400, 429]
-    assert responses[-1].json()["error"] == "verification_attempts_exceeded"
-
-
-def test_reservation_rejects_missing_timezone_and_unoffered_service(
-    client, owner, stylist, monkeypatch
-):
-    monkeypatch.setattr("bookbeau.services.reservations.send_verification_code", lambda *_: None)
-    data = _prepare_booking(client, owner, stylist)
-
-    no_timezone = _request_reservation(
-        client, {**data, "startTime": datetime.fromisoformat(data["startTime"]).replace(tzinfo=None).isoformat()}
-    )
-    unoffered_service = _request_reservation(
-        client, {**data, "serviceId": data["serviceId"] + 1}, "unoffered-service"
-    )
-
-    assert no_timezone.status_code == 400
-    assert unoffered_service.status_code == 400
-    assert unoffered_service.json()["error"] == "invalid_request"
+    for body, error in cases:
+        resp = book(client, body)
+        assert resp.status_code == 400, body
+        assert resp.json()["error"] == error, body
 
 
-def test_sms_failure_logs_only_sanitized_provider_details(
-    client, owner, stylist, monkeypatch, caplog
-):
-    from twilio.base.exceptions import TwilioException
+def test_idempotency_key_is_required(client, setup):
+    resp = client.post("/reservations", json=booking(setup))
+    assert resp.status_code == 400
+    assert "Idempotency-Key" in resp.json()["message"]
 
-    def fail_sms(*_):
-        raise TwilioException("sensitive provider message", code=20003, status=401)
 
-    monkeypatch.setattr("bookbeau.services.reservations.send_verification_code", fail_sms)
-    data = _prepare_booking(client, owner, stylist)
+def test_retry_with_same_key_returns_the_original(client, setup):
+    first = book(client, booking(setup), key="retry-key")
+    again = book(client, booking(setup), key="retry-key")
+    assert first.status_code == again.status_code == 201
+    assert again.json()["id"] == first.json()["id"]
+    with SessionLocal() as db:
+        assert len(db.scalars(select(Reservation)).all()) == 1
+        assert len(db.scalars(select(OutboxMessage)).all()) == 1
 
-    response = _request_reservation(client, data)
 
-    assert response.status_code == 503
-    assert "provider_code=20003" in caplog.text
-    assert "provider_status=401" in caplog.text
-    assert "sensitive provider message" not in caplog.text
-    assert data["phone"] not in caplog.text
+def test_same_key_with_different_body_is_rejected(client, setup):
+    book(client, booking(setup), key="k")
+    resp = book(client, booking(setup, monday_at(14)), key="k")
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "idempotency_key_reused"
+
+
+def _concurrently(n: int, request):
+    barrier = Barrier(n)
+
+    def run(i):
+        with TestClient(app) as c:
+            barrier.wait()
+            return request(c, i)
+
+    with ThreadPoolExecutor(n) as pool:
+        return list(pool.map(run, range(n)))
+
+
+def test_concurrent_bookings_for_one_slot_only_one_wins(setup):
+    responses = _concurrently(6, lambda c, i: book(c, booking(setup)))
+    codes = sorted(r.status_code for r in responses)
+    assert codes == [201] + [409] * 5, [r.text for r in responses]
+
+
+def test_concurrent_retries_with_one_key_book_once(setup):
+    responses = _concurrently(6, lambda c, i: book(c, booking(setup), key="double-tap"))
+    assert {r.status_code for r in responses} == {201}
+    assert len({r.json()["id"] for r in responses}) == 1
+
+
+# --- Confirmation ------------------------------------------------------------
+
+
+def test_confirm_with_code(client, setup):
+    r = book(client, booking(setup)).json()
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": sms_code(r["id"])})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "confirmed"
+    assert resp.json()["expiresAt"] is None
+
+    # A code can't be used twice.
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": "000000"})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "not_pending"
+
+
+def test_wrong_codes_release_the_slot(client, setup):
+    r = book(client, booking(setup)).json()
+    wrong = "000000" if sms_code(r["id"]) != "000000" else "111111"
+    for attempts_left in (4, 3, 2, 1):
+        resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": wrong})
+        assert resp.status_code == 400
+        assert resp.json()["error"] == "invalid_code"
+        assert f"{attempts_left} attempts left" in resp.json()["message"]
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": wrong})
+    assert "slot was released" in resp.json()["message"]
+
+    # Even the right code is now refused, and someone else can book the slot.
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": sms_code(r["id"])})
+    assert resp.json()["error"] == "not_pending"
+    assert book(client, booking(setup)).status_code == 201
+
+
+def _expire(reservation_id: int) -> None:
+    with SessionLocal() as db:
+        db.execute(
+            update(Reservation)
+            .where(Reservation.id == reservation_id)
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        db.commit()
+
+
+def test_expired_hold_cannot_be_confirmed_and_frees_the_slot(client, setup):
+    r = book(client, booking(setup)).json()
+    _expire(r["id"])
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": sms_code(r["id"])})
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "reservation_expired"
+    assert book(client, booking(setup)).status_code == 201
+
+
+def test_stale_hold_does_not_block_a_new_booking(client, setup):
+    r = book(client, booking(setup)).json()
+    _expire(r["id"])
+    assert book(client, booking(setup)).status_code == 201
+
+
+def test_confirm_validation(client, setup):
+    r = book(client, booking(setup)).json()
+    assert client.post(f"/reservations/{r['id']}/confirm", json={"code": "12ab56"}).status_code == 400
+    assert client.post("/reservations/999/confirm", json={"code": "123456"}).status_code == 404
+
+
+# --- Viewing -----------------------------------------------------------------
+
+
+def test_public_busy_slots_hide_the_client(client, setup):
+    held = book(client, booking(setup, monday_at(10))).json()
+    stale = book(client, booking(setup, monday_at(12))).json()
+    _expire(stale["id"])
+    slots = client.get(f"/stylists/{setup['stylist']['id']}/reservations").json()
+    assert [s["id"] for s in slots] == [held["id"]]
+    assert set(slots[0]) == {"id", "stylistId", "serviceId", "startTime", "endTime", "status"}
+    assert client.get("/stylists/999/reservations").status_code == 404
+
+
+def test_staff_lists(client, setup, make_stylist, make_salon):
+    owner, stylist = setup["owner"], setup["stylist"]
+    r = book(client, booking(setup)).json()
+    url = f"/salons/{owner['salonId']}/reservations"
+
+    assert [x["id"] for x in client.get(url, headers=owner["headers"]).json()] == [r["id"]]
+    assert [x["id"] for x in client.get(url, headers=stylist["headers"]).json()] == [r["id"]]
+    assert client.get(url, headers=make_stylist("alex")["headers"]).json() == []
+
+    resp = client.get(url, params={"status": "pending_verification"}, headers=owner["headers"])
+    assert len(resp.json()) == 1
+    assert client.get(url, params={"status": "confirmed"}, headers=owner["headers"]).json() == []
+    assert client.get(url, params={"status": "bogus"}, headers=owner["headers"]).status_code == 400
+
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=make_salon("other")["headers"]).status_code == 403
+
+
+def test_get_one(client, setup, make_stylist, make_salon):
+    r = book(client, booking(setup)).json()
+    url = f"/reservations/{r['id']}"
+    assert client.get(url, headers=setup["owner"]["headers"]).json() == r
+    assert client.get(url, headers=setup["stylist"]["headers"]).status_code == 200
+    assert client.get(url, headers=make_stylist("alex")["headers"]).status_code == 403
+    assert client.get(url, headers=make_salon("other")["headers"]).status_code == 404
+    assert client.get(url).status_code == 401
+
+
+# --- Rescheduling and cancelling ---------------------------------------------
+
+
+def test_reschedule(client, setup):
+    r = book(client, booking(setup)).json()
+    headers = if_match(r["version"], setup["stylist"]["headers"])
+    body = {"stylistId": r["stylistId"], "serviceId": r["serviceId"], "startTime": monday_at(14)}
+    resp = client.put(f"/reservations/{r['id']}", json=body, headers=headers)
+    assert resp.status_code == 200, resp.text
+    moved = resp.json()
+    assert datetime.fromisoformat(moved["startTime"]) == datetime.fromisoformat(monday_at(14))
+    assert moved["version"] == r["version"] + 1
+    # The old slot is free again.
+    assert book(client, booking(setup, monday_at(10))).status_code == 201
+
+
+def test_reschedule_rules(client, setup, make_stylist):
+    first = book(client, booking(setup, monday_at(10))).json()
+    book(client, booking(setup, monday_at(14)))
+    url = f"/reservations/{first['id']}"
+    body = {"stylistId": first["stylistId"], "serviceId": first["serviceId"], "startTime": monday_at(14)}
+    headers = setup["stylist"]["headers"]
+
+    assert client.put(url, json=body, headers=headers).status_code == 428
+    assert client.put(url, json=body, headers=if_match(99, headers)).status_code == 412
+    resp = client.put(url, json=body, headers=if_match(first["version"], headers))
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "slot_unavailable"
+    resp = client.put(url, json={**body, "startTime": monday_at(7)}, headers=if_match(first["version"], headers))
+    assert resp.json()["error"] == "outside_working_hours"
+
+    # A stylist can't hand the booking to a colleague, and colleagues can't touch it.
+    alex = make_stylist("alex")
+    client.put(f"/stylists/{alex['id']}/services", json={"serviceIds": [first["serviceId"]]}, headers=alex["headers"])
+    client.put(f"/stylists/{alex['id']}/working-hours", json=MONDAY_9_TO_5, headers=alex["headers"])
+    to_alex = {**body, "stylistId": alex["id"], "startTime": monday_at(10)}
+    assert client.put(url, json=to_alex, headers=if_match(first["version"], headers)).status_code == 403
+    assert client.put(url, json=body, headers=if_match(first["version"], alex["headers"])).status_code == 403
+    # The owner can reassign it.
+    resp = client.put(url, json=to_alex, headers=if_match(first["version"], setup["owner"]["headers"]))
+    assert resp.status_code == 200
+    assert resp.json()["stylistId"] == alex["id"]
+
+
+def test_cancel(client, setup):
+    r = book(client, booking(setup)).json()
+    url = f"/reservations/{r['id']}"
+    owner = setup["owner"]["headers"]
+    assert client.delete(url, headers=owner).status_code == 428
+    assert client.delete(url, headers=if_match(r["version"], owner)).status_code == 204
+    assert client.get(url, headers=owner).json()["status"] == "cancelled"
+    # The slot is free, and a cancelled reservation can't be changed again.
+    assert book(client, booking(setup)).status_code == 201
+    resp = client.delete(url, headers=if_match(r["version"] + 1, owner))
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "not_active"
+
+
+def test_reschedule_racing_a_cancel_loses(client, setup):
+    """The lost-update case from the proposal: both read version 1, only one change wins."""
+    r = book(client, booking(setup)).json()
+    stale = if_match(r["version"], setup["owner"]["headers"])
+    assert client.delete(f"/reservations/{r['id']}", headers=stale).status_code == 204
+    body = {"stylistId": r["stylistId"], "serviceId": r["serviceId"], "startTime": monday_at(14)}
+    resp = client.put(f"/reservations/{r['id']}", json=body, headers=stale)
+    assert resp.status_code == 412
+
+
+def test_booking_aborted_by_a_deadlock_is_retried(client, setup, monkeypatch):
+    """Postgres can abort one of two racing inserts to break a deadlock; the retry
+    then answers normally instead of failing with a 500."""
+    real_create = reservation_service._create
+    calls = []
+
+    def deadlocks_once(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise OperationalError("INSERT ...", {}, DeadlockDetected("deadlock detected"))
+        return real_create(*args)
+
+    monkeypatch.setattr(reservation_service, "_create", deadlocks_once)
+    resp = book(client, booking(setup))
+    assert resp.status_code == 201
+    assert len(calls) == 2
+
+
+def test_past_confirmed_reservations_are_listed_as_completed(client, setup):
+    owner = setup["owner"]
+    r = book(client, booking(setup)).json()
+    client.post(f"/reservations/{r['id']}/confirm", json={"code": sms_code(r["id"])})
+    # Move it into the past (the API only books future times).
+    now = datetime.now(UTC)
+    with SessionLocal() as db:
+        db.execute(
+            update(Reservation)
+            .where(Reservation.id == r["id"])
+            .values(start_time=now - timedelta(hours=2), end_time=now - timedelta(hours=1))
+        )
+        db.commit()
+
+    [listed] = client.get(f"/salons/{owner['salonId']}/reservations", headers=owner["headers"]).json()
+    assert listed["status"] == "completed"
+    resp = client.delete(f"/reservations/{r['id']}", headers=if_match(listed["version"], owner["headers"]))
+    assert resp.status_code == 409
+    assert resp.json()["error"] == "not_active"
