@@ -1678,6 +1678,7 @@ components:
       required:
       - error
       - message
+      - correlationId
       properties:
         error:
           type: string
@@ -1685,6 +1686,9 @@ components:
         message:
           type: string
           description: Human-readable explanation.
+        correlationId:
+          type: string
+          description: Correlation ID for tracing this request and its response.
         details:
           type: array
           description: Present for request validation errors.

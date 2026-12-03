@@ -173,6 +173,26 @@ uv run pytest
 docker stop bookbeau-test-db
 ```
 
+## OpenAPI Conformance
+
+With the API running, compare its live `/openapi.json` document against the committed
+`openapi.yaml` contract:
+
+```powershell
+uv run python tests/test_live_openapi_contract.py --base-url http://localhost:8000
+```
+
+The check exits non-zero when paths, operations, success responses, security requirements,
+or schemas differ.
+
+If port `8000` is served by Docker, rebuild and recreate the backend after contract or route
+changes:
+
+```powershell
+docker compose up --build -d backend
+uv run python tests/test_live_openapi_contract.py --base-url http://localhost:8000
+```
+
 ## API Overview
 
 All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>"}`; invalid input returns `400 invalid_request`.

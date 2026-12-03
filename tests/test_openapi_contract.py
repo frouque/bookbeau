@@ -126,6 +126,8 @@ def test_validation_error_response_matches_contract(client):
     assert set(error_schema["required"]) <= body.keys()
     assert isinstance(body["error"], str)
     assert isinstance(body["message"], str)
+    assert isinstance(body["correlationId"], str)
+    assert response.headers["X-Correlation-ID"] == body["correlationId"]
     assert isinstance(body["details"], list)
     assert all(
         isinstance(detail["loc"], list) and isinstance(detail["msg"], str)
