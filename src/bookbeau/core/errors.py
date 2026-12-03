@@ -5,17 +5,52 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 
-class APIError(Exception):
-    """An error returned to the caller as {"error": ..., "message": ...}."""
+class DomainError(Exception):
+    """HTTP-independent application error raised by services."""
 
-    def __init__(self, status_code: int, error: str, message: str) -> None:
-        self.status_code = status_code
-        self.error = error
+    code = "domain_error"
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
         self.message = message
+        self.code = code or self.code
 
 
-def not_found(what: str) -> APIError:
-    return APIError(404, "not_found", f"{what} not found.")
+class InvalidRequestError(DomainError):
+    code = "invalid_request"
+
+
+class UnauthorizedError(DomainError):
+    code = "not_authenticated"
+
+
+class ForbiddenError(DomainError):
+    code = "forbidden"
+
+
+class NotFoundError(DomainError):
+    code = "not_found"
+
+
+class ConflictError(DomainError):
+    code = "conflict"
+
+
+class PreconditionRequiredError(DomainError):
+    code = "precondition_required"
+
+
+class PreconditionFailedError(DomainError):
+    code = "version_mismatch"
+
+
+class ServiceUnavailableError(DomainError):
+    code = "service_unavailable"
+
+
+def not_found(what: str) -> NotFoundError:
+    return NotFoundError(f"{what} not found.")
+
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -28,13 +63,24 @@ def register_error_handlers(app: FastAPI) -> None:
         response.headers["X-Correlation-ID"] = correlation_id
         return response
 
-    @app.exception_handler(APIError)
-    def handle_api_error(request: Request, exc: APIError) -> JSONResponse:
+    status_by_error = {
+        InvalidRequestError: 400,
+        UnauthorizedError: 401,
+        ForbiddenError: 403,
+        NotFoundError: 404,
+        ConflictError: 409,
+        PreconditionRequiredError: 428,
+        PreconditionFailedError: 412,
+        ServiceUnavailableError: 503,
+    }
+
+    @app.exception_handler(DomainError)
+    def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         correlation_id = getattr(request.state, "correlation_id", str(uuid.uuid4()))
         return JSONResponse(
-            status_code=exc.status_code,
+            status_code=status_by_error.get(type(exc), 409),
             content={
-                "error": exc.error,
+                "error": exc.code,
                 "message": exc.message,
                 "correlationId": correlation_id,
             },

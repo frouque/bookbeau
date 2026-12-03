@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import APIError, not_found
+from bookbeau.core.errors import ConflictError, not_found
 from bookbeau.models.outbox import OutboxKind, OutboxMessage
 from bookbeau.models.payment import Payment, PaymentStatus
 from bookbeau.models.reservation import Reservation
@@ -100,9 +100,9 @@ def retry_payment(db: Session, reservation: Reservation) -> Payment:
         db.commit()
         return payment
     if payment.status != PaymentStatus.FAILED:
-        raise APIError(409, "payment_not_failed", "Only a failed deposit or refund can be retried.")
+        raise ConflictError("Only a failed deposit or refund can be retried.", "payment_not_failed")
     if not reservation.holds_slot(datetime.now(UTC)):
-        raise APIError(409, "not_active", "The reservation is no longer pending or confirmed.")
+        raise ConflictError("The reservation is no longer pending or confirmed.", "not_active")
     payment.status = PaymentStatus.PENDING
     payment.checkout_session_id = None
     payment.checkout_url = None
@@ -114,9 +114,9 @@ def retry_payment(db: Session, reservation: Reservation) -> Payment:
 def waive_payment(db: Session, reservation: Reservation) -> Payment:
     payment = _lock_payment(db, reservation.id)
     if payment.status in _MONEY_RECEIVED:
-        raise APIError(409, "payment_already_paid", "The deposit has already been paid.")
+        raise ConflictError("The deposit has already been paid.", "payment_already_paid")
     if payment.status == PaymentStatus.CANCELLED:
-        raise APIError(409, "not_active", "The reservation was cancelled.")
+        raise ConflictError("The reservation was cancelled.", "not_active")
     payment.status = PaymentStatus.WAIVED
     db.commit()
     return payment

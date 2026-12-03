@@ -15,7 +15,6 @@ from bookbeau.schemas.reservation import (
 )
 from bookbeau.services import payments as payment_service
 from bookbeau.services import reservations as reservation_service
-from bookbeau.services.users import get_user
 
 router = APIRouter(tags=["Reservations"])
 
@@ -96,7 +95,6 @@ def list_salon_reservations(
     description="Public, for showing which slots are taken. Leaves out who booked them.",
 )
 def list_stylist_reservations(stylist_id: int, db: DbSession) -> list[Reservation]:
-    get_user(db, stylist_id)
     return reservation_service.list_busy_slots(db, stylist_id)
 
 

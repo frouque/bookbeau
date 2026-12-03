@@ -11,7 +11,14 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
-from bookbeau.core.errors import APIError, not_found
+from bookbeau.core.errors import (
+    ConflictError,
+    ForbiddenError,
+    InvalidRequestError,
+    PreconditionFailedError,
+    PreconditionRequiredError,
+    not_found,
+)
 from bookbeau.core.security import hash_password, verify_password
 from bookbeau.models.outbox import OutboxKind, OutboxMessage, OutboxStatus
 from bookbeau.models.payment import Payment, PaymentStatus
@@ -22,7 +29,7 @@ from bookbeau.models.user import User, UserRole
 from bookbeau.models.working_hours import WorkingHours
 from bookbeau.schemas.reservation import ReservationCreate, ReservationUpdate
 from bookbeau.services.payments import release_deposit, request_deposit
-from bookbeau.services.users import ensure_can_manage
+from bookbeau.services.users import ensure_can_manage, get_user
 
 # How long an unconfirmed reservation holds its slot.
 HOLD_MINUTES = 15
@@ -56,12 +63,12 @@ def _retry_on_deadlock[T](db: Session, attempt: Callable[[], T]) -> T:
     raise AssertionError("unreachable")
 
 
-def _slot_unavailable() -> APIError:
-    return APIError(409, "slot_unavailable", "Stylist is already booked for this time.")
+def _slot_unavailable() -> ConflictError:
+    return ConflictError("Stylist is already booked for this time.", "slot_unavailable")
 
 
-def _invalid(message: str) -> APIError:
-    return APIError(400, "invalid_request", message)
+def _invalid(message: str) -> InvalidRequestError:
+    return InvalidRequestError(message, "invalid_request")
 
 
 def _commit(db: Session) -> None:
@@ -70,8 +77,8 @@ def _commit(db: Session) -> None:
     except StaleDataError:
         # Someone else changed the row between our read and our write.
         db.rollback()
-        raise APIError(
-            409, "conflict", "The reservation was changed at the same time; reload it and retry."
+        raise ConflictError(
+            "The reservation was changed at the same time; reload it and retry.", "conflict"
         ) from None
     except IntegrityError as exc:
         db.rollback()
@@ -131,7 +138,9 @@ def _check_booking(
         .limit(1)
     ) is not None
     if not within_hours:
-        raise APIError(400, "outside_working_hours", "The stylist does not work at this time.")
+        raise InvalidRequestError(
+            "The stylist does not work at this time.", "outside_working_hours"
+        )
     return stylist, service, salon, end
 
 
@@ -189,12 +198,13 @@ def _schedule_reminder(db: Session, reservation: Reservation, now: datetime) -> 
 
 def _replay(db: Session, idempotency_key: str, request_hash: str) -> Reservation | None:
     """The reservation an earlier request with this key created, if any."""
-    existing = db.scalar(select(Reservation).where(Reservation.idempotency_key == idempotency_key))
+    existing = db.scalar(
+        select(Reservation).where(Reservation.idempotency_key == idempotency_key)
+    )
     if existing is not None and existing.request_hash != request_hash:
-        raise APIError(
-            409,
-            "idempotency_key_reused",
+        raise ConflictError(
             "This Idempotency-Key was already used for a different request.",
+            "idempotency_key_reused",
         )
     return existing
 
@@ -279,13 +289,16 @@ def confirm_reservation(
             raise not_found("Reservation")
         ensure_can_manage(user, reservation.salon_id, reservation.stylist_id)
     if reservation.status != PENDING:
-        raise APIError(
-            409, "not_pending", f"This reservation is {reservation.status.value}, not awaiting a code."
+        raise ConflictError(
+            f"This reservation is {reservation.status.value}, not awaiting a code.",
+            "not_pending",
         )
     if reservation.expires_at <= datetime.now(UTC):
         reservation.status = ReservationStatus.EXPIRED
         _commit(db)
-        raise APIError(409, "reservation_expired", "The hold on this slot ran out; please book again.")
+        raise ConflictError(
+            "The hold on this slot ran out; please book again.", "reservation_expired"
+        )
 
     if code is not None and not verify_password(code, reservation.verification_code_hash):
         reservation.verification_attempts += 1
@@ -294,8 +307,12 @@ def confirm_reservation(
             reservation.status = ReservationStatus.EXPIRED
         _commit(db)
         if attempts_left <= 0:
-            raise APIError(400, "invalid_code", "Wrong code. Too many attempts; the slot was released.")
-        raise APIError(400, "invalid_code", f"Wrong code. {attempts_left} attempts left.")
+            raise InvalidRequestError(
+                "Wrong code. Too many attempts; the slot was released.", "invalid_code"
+            )
+        raise InvalidRequestError(
+            f"Wrong code. {attempts_left} attempts left.", "invalid_code"
+        )
 
     reservation.status = CONFIRMED
     reservation.expires_at = None
@@ -318,19 +335,21 @@ def get_reservation(db: Session, user: User, reservation_id: int) -> Reservation
 def _check_version(reservation: Reservation, if_match: str | None) -> None:
     """Reject changes based on an outdated read (e.g. a reschedule racing a cancel)."""
     if if_match is None:
-        raise APIError(
-            428, "precondition_required", "Send the reservation's version in an If-Match header."
+        raise PreconditionRequiredError(
+            "Send the reservation's version in an If-Match header."
         )
     if if_match.strip().removeprefix("W/").strip('"') != str(reservation.version):
-        raise APIError(
-            412, "version_mismatch", "The reservation changed since you read it; reload it and retry."
+        raise PreconditionFailedError(
+            "The reservation changed since you read it; reload it and retry."
         )
 
 
 def _ensure_active(reservation: Reservation, now: datetime) -> None:
     if reservation.holds_slot(now):
         return
-    raise APIError(409, "not_active", "Only pending or confirmed reservations can be changed.")
+    raise ConflictError(
+        "Only pending or confirmed reservations can be changed.", "not_active"
+    )
 
 
 def update_reservation(
@@ -405,7 +424,7 @@ def list_salon_reservations(
     be sent or the deposit failed, and any whose refund failed, so staff can step in.
     """
     if user.salon_id != salon_id:
-        raise APIError(403, "forbidden", "You can only view your own salon's reservations.")
+        raise ForbiddenError("You can only view your own salon's reservations.")
     _complete_past_reservations(db, salon_id)
     query = (
         select(Reservation)
@@ -431,6 +450,7 @@ def list_salon_reservations(
 
 def list_busy_slots(db: Session, stylist_id: int) -> list[Reservation]:
     """The stylist's upcoming reservations that currently hold their slot."""
+    get_user(db, stylist_id)
     now = datetime.now(UTC)
     return list(
         db.scalars(
