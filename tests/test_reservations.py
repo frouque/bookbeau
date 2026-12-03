@@ -116,6 +116,15 @@ def test_concurrent_retries_with_one_key_book_once(setup):
     assert len({r.json()["id"] for r in responses}) == 1
 
 
+def test_standalone_race_demo_shows_before_and_after():
+    from bookbeau.demos.concurrency_demo import run_demo
+
+    results = run_demo()
+    assert results["without_protection"].count(201) == 6
+    assert results["with_protection"].count(201) == 1
+    assert results["with_protection"].count(409) == 5
+
+
 # --- Confirmation ------------------------------------------------------------
 
 

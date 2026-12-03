@@ -135,7 +135,7 @@ docker compose down -v
 docker compose up -d --build
 $env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
 $env:JWT_SECRET = "local-development-secret-at-least-32-characters"
-uv run python .\src\bookbeau\seed_demo.py
+uv run python -m bookbeau.demos.seed_demo
 ```
 
 > **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
@@ -172,6 +172,21 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://bookbeau:bookbeau@localhost:5433/
 uv run pytest
 docker stop bookbeau-test-db
 ```
+
+## Concurrency Race Demonstration
+
+With PostgreSQL available and `TEST_DATABASE_URL` or `DATABASE_URL` configured,
+run the before/after slot-race demo:
+
+```powershell
+uv run python -m bookbeau.demos.concurrency_demo
+```
+
+The script creates an isolated demonstration schema and fires six simultaneous
+booking inserts for the same stylist and time. It first shows the unprotected
+table allowing all six inserts, then enables the PostgreSQL exclusion
+constraint and shows one insert winning with five rejected as overlaps. The
+schema is removed when the demonstration finishes.
 
 ## OpenAPI Conformance
 
