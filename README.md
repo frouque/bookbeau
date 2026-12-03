@@ -250,7 +250,7 @@ Once a confirmed reservation's end time has passed, staff listings show it as `c
 
 ### Text messages and deposits
 
-`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
+`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Every Twilio SMS and Stripe checkout/refund retry uses a stable provider `Idempotency-Key` derived from the outbox row (`outbox-{id}`). Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
 
 - **Verification code**: texted right away. Its code is masked in the outbox once sent.
 - **Reminder**: when a reservation is confirmed, a reminder is scheduled for 24 hours before the appointment. Rescheduling moves it; cancelling drops it.

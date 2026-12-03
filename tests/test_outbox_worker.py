@@ -16,7 +16,11 @@ from conftest import PHONE, book, booking, code_sms, if_match, monday_at, sms_co
 def sent(monkeypatch) -> list[tuple[str, str]]:
     """Every SMS the worker sends, as (to, body)."""
     messages = []
-    monkeypatch.setattr(worker.sms, "send_sms", lambda to, body: messages.append((to, body)))
+    monkeypatch.setattr(
+        worker.sms,
+        "send_sms",
+        lambda to, body, idempotency_key: messages.append((to, body)),
+    )
     return messages
 
 
@@ -77,11 +81,43 @@ def test_temporary_failure_is_retried_with_backoff(client, setup, sent, monkeypa
     assert "network down" in message.last_error
     assert message.next_attempt_at == now + timedelta(seconds=10)
 
-    monkeypatch.setattr(worker.sms, "send_sms", lambda to, body: sent.append((to, body)))
+    monkeypatch.setattr(
+        worker.sms,
+        "send_sms",
+        lambda to, body, idempotency_key: sent.append((to, body)),
+    )
     assert run_worker(now + timedelta(seconds=9)) == 0  # not due yet
     assert run_worker(now + timedelta(seconds=10)) == 1
     assert code_sms(r["id"]).status == OutboxStatus.SENT
     assert len(sent) == 1
+
+
+def test_sms_retry_uses_the_same_provider_idempotency_key(client, setup, monkeypatch):
+    r = book(client, booking(setup)).json()
+    calls = []
+
+    def fail_once(to, body, idempotency_key):
+        calls.append(idempotency_key)
+        raise ConnectionError("network down")
+
+    monkeypatch.setattr(
+        worker.sms,
+        "send_sms",
+        fail_once,
+    )
+    now = datetime.now(UTC)
+    run_worker(now)
+
+    monkeypatch.setattr(
+        worker.sms,
+        "send_sms",
+        lambda to, body, idempotency_key: calls.append(idempotency_key),
+    )
+    run_worker(now + timedelta(seconds=10))
+
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+    assert calls[0].startswith("outbox-")
 
 
 def test_worker_gives_up_and_staff_are_told(client, setup, monkeypatch):

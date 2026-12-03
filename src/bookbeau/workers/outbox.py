@@ -65,7 +65,11 @@ def _send_sms(db: Session, message: OutboxMessage, now: datetime) -> bool:
         reservation.status == ReservationStatus.CONFIRMED and reservation.start_time > now
     ):
         return False  # cancelled, or the appointment is already over
-    sms.send_sms(message.payload["to"], message.payload["body"])
+    sms.send_sms(
+        message.payload["to"],
+        message.payload["body"],
+        idempotency_key=f"outbox-{message.id}",
+    )
     return True
 
 
