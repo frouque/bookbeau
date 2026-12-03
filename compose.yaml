@@ -57,7 +57,7 @@ services:
   stripe-cli:
     image: stripe/stripe-cli:latest
     profiles: ["stripe"]
-    command: ["listen", "--forward-to", "backend:8000/webhooks/stripe"]
+    command: ["listen", "--events", "checkout.session.completed,checkout.session.expired", "--forward-to", "backend:8000/webhooks/stripe"]
     environment:
       STRIPE_API_KEY: ${STRIPE_SECRET_KEY:-}
     depends_on:

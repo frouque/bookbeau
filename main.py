@@ -38,6 +38,7 @@ def read_root() -> dict[str, str]:
 @app.get(
     "/ready",
     tags=["Health"],
+    summary="Database Readiness",
     responses={
         503: {
             "description": "Database unavailable",
