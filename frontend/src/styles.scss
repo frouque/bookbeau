@@ -1075,6 +1075,56 @@ pre {
   text-transform: uppercase;
 }
 
+.booking-confirmed > *,
+.deposit-message {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 760px;
+}
+
+.booking-confirmed > button {
+  display: block;
+  margin-top: 1.5rem;
+}
+
+.deposit-card {
+  background: white;
+  border: 2px solid #754255;
+  margin: 0 auto 1.5rem;
+  max-width: 760px;
+  padding: 2.5rem;
+  text-align: center;
+}
+
+.deposit-card .eyebrow {
+  margin-bottom: 0.5rem;
+}
+
+.deposit-amount {
+  color: #532c3b;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 3rem;
+  margin: 0 0 1rem;
+}
+
+.deposit-button {
+  background: #754255;
+  color: white;
+  font-size: 0.9rem;
+  padding: 1.2rem 2rem;
+}
+
+.deposit-note {
+  color: #705f66;
+  font-size: 0.8rem;
+  margin: 1rem 0 0;
+}
+
+.deposit-paid {
+  color: #2f6b45;
+  font-weight: 700;
+}
+
 .form-intro {
   margin: 0 auto 2rem;
   max-width: 760px;
@@ -1245,11 +1295,13 @@ pre {
   padding: 5rem max(1.5rem, calc((100% - 1240px) / 2));
 }
 
+.staff-admin-grid > app-deposit-admin,
 .staff-admin-grid > app-reservations-admin,
 .staff-admin-grid > app-feedback-admin {
   grid-column: 1 / -1;
 }
 
+.staff-admin-grid > app-deposit-admin,
 .staff-admin-grid > app-reservations-admin,
 .staff-admin-grid > app-services-admin,
 .staff-admin-grid > app-media-admin,
@@ -1422,6 +1474,7 @@ pre {
     padding: 3rem 1.25rem;
   }
 
+  .staff-admin-grid > app-deposit-admin,
   .staff-admin-grid > app-reservations-admin,
   .staff-admin-grid > app-feedback-admin {
     grid-column: auto;

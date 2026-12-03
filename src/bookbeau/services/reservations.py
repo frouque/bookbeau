@@ -29,7 +29,7 @@ from bookbeau.models.service import Service, stylist_services
 from bookbeau.models.user import User, UserRole
 from bookbeau.models.working_hours import WorkingHours
 from bookbeau.schemas.reservation import ReservationCreate, ReservationUpdate
-from bookbeau.services.payments import release_deposit, request_deposit
+from bookbeau.services.payments import collect_deposit, release_deposit, request_deposit
 from bookbeau.services.users import ensure_can_manage, get_user
 
 # How long an unconfirmed reservation holds its slot.
@@ -94,7 +94,7 @@ def _expire_stale_holds(db: Session, stylist_id: int, now: datetime) -> None:
     The overlap constraint counts every pending reservation, so stale holds must
     be released before booking or they would block their slot forever.
     """
-    db.execute(
+    expired = db.scalars(
         update(Reservation)
         .where(
             Reservation.stylist_id == stylist_id,
@@ -102,8 +102,11 @@ def _expire_stale_holds(db: Session, stylist_id: int, now: datetime) -> None:
             Reservation.expires_at <= now,
         )
         .values(status=ReservationStatus.EXPIRED, version=Reservation.version + 1)
+        .returning(Reservation.id)
         .execution_options(synchronize_session=False)
-    )
+    ).all()
+    for reservation_id in expired:
+        release_deposit(db, reservation_id)
 
 
 def _check_booking(
@@ -285,7 +288,16 @@ def confirm_reservation(
     db: Session, reservation_id: int, code: str | None, user: User | None
 ) -> Reservation:
     """Confirm with the code sent by SMS. Staff who may manage the reservation can
-    confirm without a code, e.g. after reaching a client whose SMS failed."""
+    confirm without a code, e.g. after reaching a client whose SMS failed.
+
+    Only then can the client pay the deposit, if the salon takes one.
+    """
+    return _retry_on_deadlock(db, lambda: _confirm(db, reservation_id, code, user))
+
+
+def _confirm(
+    db: Session, reservation_id: int, code: str | None, user: User | None
+) -> Reservation:
     reservation = db.get(Reservation, reservation_id)
     if reservation is None:
         raise not_found("Reservation")
@@ -300,7 +312,10 @@ def confirm_reservation(
             f"This reservation is {reservation.status.value}, not awaiting a code.",
             "not_pending",
         )
+    # The deposit is always updated before changing the reservation: its lookup would
+    # otherwise flush that change outside _commit, which maps the errors.
     if reservation.expires_at <= datetime.now(UTC):
+        release_deposit(db, reservation.id)
         reservation.status = ReservationStatus.EXPIRED
         _commit(db)
         raise ConflictError(
@@ -308,10 +323,11 @@ def confirm_reservation(
         )
 
     if code is not None and not verify_password(code, reservation.verification_code_hash):
-        reservation.verification_attempts += 1
-        attempts_left = MAX_CODE_ATTEMPTS - reservation.verification_attempts
+        attempts_left = MAX_CODE_ATTEMPTS - reservation.verification_attempts - 1
         if attempts_left <= 0:
+            release_deposit(db, reservation.id)
             reservation.status = ReservationStatus.EXPIRED
+        reservation.verification_attempts += 1
         _commit(db)
         if attempts_left <= 0:
             raise InvalidRequestError(
@@ -321,6 +337,7 @@ def confirm_reservation(
             f"Wrong code. {attempts_left} attempts left.", "invalid_code"
         )
 
+    collect_deposit(db, reservation.id)
     reservation.status = CONFIRMED
     reservation.expires_at = None
     reservation.verification_code_hash = None

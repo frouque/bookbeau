@@ -1945,7 +1945,7 @@ components:
           - type: string
           - type: 'null'
           title: Checkouturl
-          description: Set once the checkout is ready.
+          description: Set once the reservation is confirmed and the checkout is ready.
       type: object
       additionalProperties: false
       required:

@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import cache
 from typing import Any
 
@@ -13,8 +13,9 @@ from bookbeau.integrations import PermanentError
 
 logger = logging.getLogger(__name__)
 
-# How long the client has to pay once the checkout exists (Stripe allows 30 min to 24 h).
-CHECKOUT_LIFETIME = timedelta(minutes=30)
+# How long the client has to pay, from the first try to create the checkout. Stripe
+# requires at least 30 minutes when it creates it; the rest leaves time for retries.
+CHECKOUT_LIFETIME = timedelta(minutes=35)
 
 
 @dataclass
@@ -36,6 +37,7 @@ def create_checkout(
     amount_cents: int,
     currency: str,
     description: str,
+    expires_at: int,
     idempotency_key: str,
 ) -> Checkout:
     """Create a hosted payment page for a deposit.
@@ -61,7 +63,7 @@ def create_checkout(
         ],
         "success_url": f"{return_url}?deposit=paid",
         "cancel_url": f"{return_url}?deposit=cancelled",
-        "expires_at": int((datetime.now(UTC) + CHECKOUT_LIFETIME).timestamp()),
+        "expires_at": expires_at,
         "client_reference_id": str(payment_id),
         "metadata": {
             "payment_id": str(payment_id),

@@ -14,6 +14,8 @@ export interface SalonRead {
   depositPercent: number;
 }
 
+export type SalonIn = Omit<SalonRead, 'id'>;
+
 export interface UserPublic {
   id: number;
   salonId: number;

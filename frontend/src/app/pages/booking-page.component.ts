@@ -9,105 +9,128 @@ import { ApiService } from '../core/api/api.service';
 import { IdempotencyService } from '../core/api/idempotency.service';
 import { StylistAvailabilityService, StylistSchedule } from '../core/api/stylist-availability.service';
 import { ReservationCreate, ReservationRead, SalonRead, ServiceRead, UserPublic } from '../core/api/models';
+import { DepositPaymentComponent } from '../shared/deposit-payment.component';
+import { SalonDatePipe } from '../shared/salon-date.pipe';
 import { AvailableAppointment, getAvailableAppointments } from './availability';
 
 @Component({
-  imports: [FormsModule, JsonPipe, ReactiveFormsModule],
+  imports: [DepositPaymentComponent, FormsModule, JsonPipe, ReactiveFormsModule, SalonDatePipe],
   template: `
     <div class="interior-page form-page booking-page">
       <header class="interior-hero compact-hero">
         <div><p class="eyebrow">Reservations</p><h1>Book an appointment</h1></div>
       </header>
-      <section class="application-form-section">
-        <form [formGroup]="form" (ngSubmit)="submitBooking()" class="application-form">
-          <p class="booking-timezone">
-            Available times are shown in {{ salon()?.timezone || 'salon local time' }}.
+      @if (confirmed(); as confirmation) {
+        <section class="application-form-section booking-confirmed">
+          <h2>Your appointment is confirmed</h2>
+          <p class="selected-appointment">
+            {{ confirmation.startTime | salonDate: salon()?.timezone }} · Reservation {{ confirmation.id }}
           </p>
-          <label>
-            Stylist
-            <select
-              [ngModel]="stylistFilter()"
-              [ngModelOptions]="{ standalone: true }"
-              (ngModelChange)="changeStylistFilter($event)">
-              <option [ngValue]="0">Choose any stylist</option>
-              @for (stylist of stylists(); track stylist.id) {
-                <option [ngValue]="stylist.id">{{ stylist.displayName }}</option>
-              }
-            </select>
-          </label>
-          <label>
-            Service
-            <select
-              [ngModel]="serviceFilter()"
-              [ngModelOptions]="{ standalone: true }"
-              (ngModelChange)="changeServiceFilter($event)">
-              <option [ngValue]="0">All services</option>
-              @for (service of services(); track service.id) {
-                <option [ngValue]="service.id">{{ service.name }} · {{ service.price }}</option>
-              }
-            </select>
-          </label>
-
-          @if (loadingAvailability()) {
-            <p class="booking-status">Loading available appointments…</p>
-          } @else if (availabilityError(); as message) {
-            <p class="login-error" role="alert">{{ message }}</p>
-          } @else if (availableAppointments().length) {
-            <label class="available-slot-field">
-              Available date &amp; time
-              <select [value]="selectedSlot()?.key || ''" (change)="selectSlot($event)">
-                <option value="">Choose an available appointment</option>
-                @for (slot of availableAppointments(); track slot.key) {
-                  <option [value]="slot.key">
-                    {{ slot.dateTimeLabel }} · {{ slot.stylistName }} · {{ slot.serviceName }} · &#36;{{ slot.price }}
-                  </option>
+          @if (confirmation.payment) {
+            <app-deposit-payment [reservationId]="confirmation.id" />
+          }
+          <details>
+            <summary>Confirmation response</summary>
+            <pre>{{ confirmation | json }}</pre>
+          </details>
+          <button type="button" (click)="bookAnother()">Book another appointment</button>
+        </section>
+      } @else {
+        <section class="application-form-section">
+          <form [formGroup]="form" (ngSubmit)="submitBooking()" class="application-form">
+            <p class="booking-timezone">
+              Available times are shown in {{ salon()?.timezone || 'salon local time' }}.
+            </p>
+            <label>
+              Stylist
+              <select
+                [ngModel]="stylistFilter()"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="changeStylistFilter($event)">
+                <option [ngValue]="0">Choose any stylist</option>
+                @for (stylist of stylists(); track stylist.id) {
+                  <option [ngValue]="stylist.id">{{ stylist.displayName }}</option>
                 }
               </select>
             </label>
-          } @else {
-            <p class="booking-status" role="status">
-              No appointments are available for this selection. Try another stylist or service.
-            </p>
-          }
+            <label>
+              Service
+              <select
+                [ngModel]="serviceFilter()"
+                [ngModelOptions]="{ standalone: true }"
+                (ngModelChange)="changeServiceFilter($event)">
+                <option [ngValue]="0">All services</option>
+                @for (service of services(); track service.id) {
+                  <option [ngValue]="service.id">{{ service.name }} · {{ service.price }}</option>
+                }
+              </select>
+            </label>
 
-          @if (selectedSlot(); as slot) {
-            <p class="selected-appointment">
-              {{ slot.dateTimeLabel }} with {{ slot.stylistName }} · {{ slot.serviceName }}
-            </p>
-          }
-          <label>Customer name <input formControlName="customerName" required maxlength="100"></label>
-          <label>Phone number (E.164) <input formControlName="phone" type="tel" required placeholder="+15145550123"></label>
-          @if (bookingError(); as message) {
-            <p class="login-error" role="alert">{{ message }}</p>
-          }
-          <button type="submit" [disabled]="form.invalid || !selectedSlot() || busy()">
-            {{ busy() ? 'Submitting…' : 'Submit booking' }}
-          </button>
-        </form>
-      </section>
+            @if (loadingAvailability()) {
+              <p class="booking-status">Loading available appointments…</p>
+            } @else if (availabilityError(); as message) {
+              <p class="login-error" role="alert">{{ message }}</p>
+            } @else if (availableAppointments().length) {
+              <label class="available-slot-field">
+                Available date &amp; time
+                <select [value]="selectedSlot()?.key || ''" (change)="selectSlot($event)">
+                  <option value="">Choose an available appointment</option>
+                  @for (slot of availableAppointments(); track slot.key) {
+                    <option [value]="slot.key">
+                      {{ slot.dateTimeLabel }} · {{ slot.stylistName }} · {{ slot.serviceName }} · &#36;{{ slot.price }}
+                    </option>
+                  }
+                </select>
+              </label>
+            } @else {
+              <p class="booking-status" role="status">
+                No appointments are available for this selection. Try another stylist or service.
+              </p>
+            }
 
-      @if (result(); as reservation) {
-        <section class="application-form-section">
-          <h2>Booking response</h2>
-          <pre>{{ reservation | json }}</pre>
-          <p>Returned status: {{ reservation.status }}</p>
-          <div class="actions">
-            <button type="button" [disabled]="busy()" (click)="resubmitSame()">Submit again with the same Idempotency-Key</button>
-            <button type="button" [disabled]="busy()" (click)="submitNewKey()">Submit with a new key</button>
-          </div>
-          <p>Idempotency-Key: {{ lastKey() }}</p>
-        </section>
-        <section class="application-form-section">
-          <h2>Confirm reservation</h2>
-          <form [formGroup]="confirmForm" (ngSubmit)="confirm()" class="panel">
-            <label>Verification code <input formControlName="code" inputmode="numeric" maxlength="6"></label>
-            <button type="submit" [disabled]="busy()">Confirm with backend</button>
+            @if (selectedSlot(); as slot) {
+              <p class="selected-appointment">
+                {{ slot.dateTimeLabel }} with {{ slot.stylistName }} · {{ slot.serviceName }}
+              </p>
+            }
+            <label>Customer name <input formControlName="customerName" required maxlength="100"></label>
+            <label>Phone number (E.164) <input formControlName="phone" type="tel" required placeholder="+15145550123"></label>
+            @if (salon()?.depositPercent; as percent) {
+              <p class="booking-status">
+                A {{ percent }}% deposit is due online once you confirm your booking.
+              </p>
+            }
+            @if (bookingError(); as message) {
+              <p class="login-error" role="alert">{{ message }}</p>
+            }
+            <button type="submit" [disabled]="form.invalid || !selectedSlot() || busy()">
+              {{ busy() ? 'Submitting…' : 'Submit booking' }}
+            </button>
           </form>
-          @if (confirmed(); as confirmation) {
-            <h3>Confirmation response</h3>
-            <pre>{{ confirmation | json }}</pre>
-          }
         </section>
+
+        @if (result(); as reservation) {
+          <section class="application-form-section">
+            <h2>Booking response</h2>
+            <pre>{{ reservation | json }}</pre>
+            <p>Returned status: {{ reservation.status }}</p>
+            <div class="actions">
+              <button type="button" [disabled]="busy()" (click)="resubmitSame()">Submit again with the same Idempotency-Key</button>
+              <button type="button" [disabled]="busy()" (click)="submitNewKey()">Submit with a new key</button>
+            </div>
+            <p>Idempotency-Key: {{ lastKey() }}</p>
+          </section>
+          <section class="application-form-section">
+            <h2>Confirm reservation</h2>
+            @if (reservation.payment) {
+              <p class="booking-status">Enter the code we texted you. You can then pay your deposit.</p>
+            }
+            <form [formGroup]="confirmForm" (ngSubmit)="confirm()" class="panel">
+              <label>Verification code <input formControlName="code" inputmode="numeric" maxlength="6"></label>
+              <button type="submit" [disabled]="busy()">Confirm with backend</button>
+            </form>
+          </section>
+        }
       }
     </div>
   `,
@@ -236,7 +259,19 @@ export class BookingPageComponent {
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.busy.set(false)),
       )
-      .subscribe((response) => this.confirmed.set(response));
+      .subscribe((response) => {
+        this.confirmed.set(response);
+        // Once rendered, bring the confirmation and the deposit into view.
+        setTimeout(() => document.querySelector('.booking-confirmed')?.scrollIntoView());
+      });
+  }
+
+  protected bookAnother(): void {
+    this.result.set(null);
+    this.confirmed.set(null);
+    this.selectedSlot.set(null);
+    this.confirmForm.reset();
+    this.refreshAvailability();
   }
 
   private refreshAvailability(): void {

@@ -10,12 +10,14 @@ import {
   MediaCreate,
   MediaRead,
   MediaUpdate,
+  PaymentRead,
   ReservationConfirm,
   ReservationCreate,
   ReservationPublic,
   ReservationRead,
   ReservationStatus,
   ReservationUpdate,
+  SalonIn,
   SalonRead,
   ServiceIn,
   ServiceRead,
@@ -32,6 +34,10 @@ export class ApiService {
 
   getSalon(): Observable<SalonRead> {
     return this.http.get<SalonRead>(this.url(`/salons/${this.config.value.salonId}`));
+  }
+
+  updateSalon(body: SalonIn): Observable<SalonRead> {
+    return this.http.put<SalonRead>(this.url(`/salons/${this.config.value.salonId}`), body);
   }
 
   getUsers(): Observable<UserPublic[]> {
@@ -161,6 +167,10 @@ export class ApiService {
       this.url(`/reservations/${reservationId}/confirm`),
       body,
     );
+  }
+
+  getPayment(reservationId: number): Observable<PaymentRead> {
+    return this.http.get<PaymentRead>(this.url(`/reservations/${reservationId}/payment`));
   }
 
   updateReservation(

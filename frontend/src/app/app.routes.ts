@@ -29,6 +29,13 @@ export const routes: Routes = [
       import('./pages/booking-page.component').then((module) => module.BookingPageComponent),
   },
   {
+    path: 'reservations/:id',
+    loadComponent: () =>
+      import('./pages/reservation-payment-page.component').then(
+        (module) => module.ReservationPaymentPageComponent,
+      ),
+  },
+  {
     path: 'feedback',
     loadComponent: () =>
       import('./pages/feedback-page.component').then((module) => module.FeedbackPageComponent),

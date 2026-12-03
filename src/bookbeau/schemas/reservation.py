@@ -44,7 +44,9 @@ class PaymentRead(APIModel):
     status: PaymentStatus
     amount_cents: int
     currency: str
-    checkout_url: str | None = Field(description="Set once the checkout is ready.")
+    checkout_url: str | None = Field(
+        description="Set once the reservation is confirmed and the checkout is ready."
+    )
 
 
 class ReservationPublic(APIModel):

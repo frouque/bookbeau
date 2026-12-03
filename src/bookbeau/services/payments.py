@@ -12,7 +12,7 @@ from bookbeau.core.logging import get_correlation_id
 from bookbeau.models.outbox import OutboxKind, OutboxMessage
 from bookbeau.models.idempotency import IdempotencyRecord
 from bookbeau.models.payment import Payment, PaymentStatus
-from bookbeau.models.reservation import Reservation
+from bookbeau.models.reservation import Reservation, ReservationStatus
 
 
 def deposit_cents(price: Decimal, deposit_percent: int) -> int:
@@ -94,14 +94,20 @@ def _queue_refund(db: Session, payment: Payment) -> None:
 
 
 def request_deposit(db: Session, reservation: Reservation, price: Decimal, deposit_percent: int) -> None:
-    """Add the deposit (if any) to the reservation's transaction, without committing."""
+    """Add the deposit (if any) to the reservation's transaction, without committing.
+    It can't be paid until the reservation is confirmed; see collect_deposit."""
     amount = deposit_cents(price, deposit_percent)
     if amount == 0:
         return
-    payment = Payment(reservation_id=reservation.id, amount_cents=amount)
-    db.add(payment)
-    db.flush()  # assigns payment.id
-    _queue_checkout(db, payment)
+    db.add(Payment(reservation_id=reservation.id, amount_cents=amount))
+
+
+def collect_deposit(db: Session, reservation_id: int) -> None:
+    """The reservation is being confirmed: queue the checkout of its deposit, unless
+    there is none or staff waived it. Joins the caller's transaction without committing."""
+    payment = _find_and_lock(db, reservation_id)
+    if payment is not None and payment.status == PaymentStatus.PENDING:
+        _queue_checkout(db, payment)
 
 
 def get_payment(db: Session, reservation_id: int) -> Payment:
@@ -111,22 +117,28 @@ def get_payment(db: Session, reservation_id: int) -> Payment:
     return payment
 
 
-def _lock_payment(db: Session, reservation_id: int) -> Payment:
-    # Row lock: the worker and the Stripe webhook also update payments.
-    payment = db.scalar(
-        select(Payment).where(Payment.reservation_id == reservation_id).with_for_update()
+def _find_and_lock(db: Session, reservation_id: int) -> Payment | None:
+    # Row lock: the worker and the Stripe webhook also update payments. The payment may
+    # already be loaded with its reservation, so reread it as it is once locked.
+    return db.scalar(
+        select(Payment)
+        .where(Payment.reservation_id == reservation_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
+
+
+def _lock_payment(db: Session, reservation_id: int) -> Payment:
+    payment = _find_and_lock(db, reservation_id)
     if payment is None:
         raise not_found("Deposit")
     return payment
 
 
 def release_deposit(db: Session, reservation_id: int) -> None:
-    """The reservation is being cancelled: refund a paid deposit and stop
-    collecting an unpaid one. Joins the caller's transaction without committing."""
-    payment = db.scalar(
-        select(Payment).where(Payment.reservation_id == reservation_id).with_for_update()
-    )
+    """The reservation is being cancelled or its hold ran out: refund a paid deposit and
+    stop collecting an unpaid one. Joins the caller's transaction without committing."""
+    payment = _find_and_lock(db, reservation_id)
     if payment is None:
         return
     if payment.status == PaymentStatus.PAID:
@@ -151,8 +163,8 @@ def retry_payment(db: Session, reservation: Reservation) -> Payment:
         return payment
     if payment.status != PaymentStatus.FAILED:
         raise ConflictError("Only a failed deposit or refund can be retried.", "payment_not_failed")
-    if not reservation.holds_slot(datetime.now(UTC)):
-        raise ConflictError("The reservation is no longer pending or confirmed.", "not_active")
+    if reservation.status != ReservationStatus.CONFIRMED:
+        raise ConflictError("The reservation is not confirmed.", "not_active")
     payment.status = PaymentStatus.PENDING
     payment.checkout_session_id = None
     payment.checkout_url = None
