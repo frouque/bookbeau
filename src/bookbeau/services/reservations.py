@@ -19,6 +19,7 @@ from bookbeau.core.errors import (
     PreconditionRequiredError,
     not_found,
 )
+from bookbeau.core.logging import get_correlation_id
 from bookbeau.core.security import hash_password, verify_password
 from bookbeau.models.outbox import OutboxKind, OutboxMessage, OutboxStatus
 from bookbeau.models.payment import Payment, PaymentStatus
@@ -191,7 +192,12 @@ def _schedule_reminder(db: Session, reservation: Reservation, now: datetime) -> 
             reservation_id=reservation.id,
             kind=OutboxKind.SMS,
             next_attempt_at=send_at,
-            payload={"purpose": "reminder", "to": reservation.contact_value, "body": body},
+            payload={
+                "purpose": "reminder",
+                "to": reservation.contact_value,
+                "body": body,
+                "correlationId": get_correlation_id(),
+            },
         )
     )
 
@@ -258,6 +264,7 @@ def _create(
                     "purpose": "code",
                     "to": data.contact.value,
                     "body": _code_message(salon, service, stylist, start, code),
+                    "correlationId": get_correlation_id(),
                 },
             )
         )

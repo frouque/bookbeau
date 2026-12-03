@@ -1662,6 +1662,33 @@ paths:
                   type: string
                 type: object
                 title: Response Read Root  Get
+  /ready:
+    get:
+      tags:
+      - Health
+      summary: Database Readiness
+      operationId: readiness_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Readiness Ready Get
+        '503':
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  database:
+                    type: string
 components:
   schemas:
     AuthResponse:

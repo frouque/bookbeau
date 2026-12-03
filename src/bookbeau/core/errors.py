@@ -4,6 +4,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from bookbeau.core.logging import correlation_id as correlation_id_context
 
 
 logger = logging.getLogger(__name__)
@@ -128,9 +129,13 @@ def register_error_handlers(app: FastAPI, max_request_body_bytes: int) -> None:
         supplied = request.headers.get("X-Correlation-ID", "").strip()
         correlation_id = supplied[:128] if supplied else str(uuid.uuid4())
         request.state.correlation_id = correlation_id
-        response = await call_next(request)
-        response.headers["X-Correlation-ID"] = correlation_id
-        return response
+        token = correlation_id_context.set(correlation_id)
+        try:
+            response = await call_next(request)
+            response.headers["X-Correlation-ID"] = correlation_id
+            return response
+        finally:
+            correlation_id_context.reset(token)
 
     status_by_error = {
         InvalidRequestError: 400,

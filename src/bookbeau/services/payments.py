@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from bookbeau.core.errors import ConflictError, not_found
+from bookbeau.core.logging import get_correlation_id
 from bookbeau.models.outbox import OutboxKind, OutboxMessage
 from bookbeau.models.idempotency import IdempotencyRecord
 from bookbeau.models.payment import Payment, PaymentStatus
@@ -76,7 +77,9 @@ def _queue(db: Session, payment: Payment, kind: OutboxKind) -> None:
     """The outbox worker makes the Stripe call; the API never calls Stripe itself."""
     db.add(
         OutboxMessage(
-            reservation_id=payment.reservation_id, kind=kind, payload={"payment_id": payment.id}
+            reservation_id=payment.reservation_id,
+            kind=kind,
+            payload={"payment_id": payment.id, "correlationId": get_correlation_id()},
         )
     )
 

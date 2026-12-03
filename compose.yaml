@@ -30,7 +30,7 @@ services:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/').read()"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready').read()"
       interval: 10s
       timeout: 2s
       start_period: 15s

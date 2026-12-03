@@ -45,6 +45,12 @@ def test_request_body_size_limit_returns_413_with_correlation_id(client):
     assert response.json()["error"] == "request_too_large"
 
 
+def test_readiness_reports_database_availability(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ready", "database": "available"}
+
+
 def test_unexpected_exception_returns_generic_500(client):
     routes_before = list(app.router.routes)
 
