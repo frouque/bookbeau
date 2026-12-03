@@ -47,7 +47,7 @@ The first build may take several minutes while Docker downloads images and insta
 
 | URL | Description |
 |---|---|
-| http://localhost:4000 | Angular frontend (still the Angular starter page) |
+| http://localhost:4000 | BookBeau Angular demo frontend |
 | http://localhost:8000 | FastAPI backend |
 | http://localhost:8000/docs | Interactive API documentation (Swagger UI) |
 | http://localhost:8000/redoc | ReDoc API documentation |
@@ -55,6 +55,27 @@ The first build may take several minutes while Docker downloads images and insta
 The backend runs `alembic upgrade head` before starting FastAPI. If a migration fails, the backend exits instead of starting against an outdated schema.
 
 A `worker` container starts alongside the backend: it sends the SMS and creates the Stripe checkouts the API queues (see [Text messages and deposits](#text-messages-and-deposits)). By default it only logs them; view them with `docker compose logs -f worker`.
+
+### Frontend configuration and local development
+
+The frontend reads `frontend/public/assets/config.json` at startup. Set `apiBaseUrl` to the browser-reachable API URL and `salonId` to the seeded salon's ID. The Compose frontend mounts this file at runtime, so you can change either value without rebuilding the image. The default URL is `http://localhost:8000`; when using Docker from another machine, replace `localhost` with the API's browser-reachable hostname.
+
+For local Angular development, install the frontend dependencies and use its proxy:
+
+```powershell
+cd frontend
+npm ci
+```
+
+Set `apiBaseUrl` to an empty string in `public/assets/config.json` to send API calls through `proxy.conf.json`, then start Angular:
+
+```powershell
+npm start
+```
+
+The development app is served at http://localhost:4200. For Docker Compose, restore `apiBaseUrl` to the browser-reachable API URL, set the correct `salonId`, then run `docker compose up --build` from the repository root.
+
+After running the demo seeder, use one of the credentials in [Demo Data](#demo-data) to log in. The frontend does not contain seeded salon, staff, service, media, feedback, or reservation data.
 
 PostgreSQL is available on port `5432`. It does not serve a web page at that address; connect with a PostgreSQL client such as pgAdmin or DBeaver:
 
