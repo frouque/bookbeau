@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -7,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from bookbeau.core.errors import ConflictError, not_found
 from bookbeau.models.outbox import OutboxKind, OutboxMessage
+from bookbeau.models.idempotency import IdempotencyRecord
 from bookbeau.models.payment import Payment, PaymentStatus
 from bookbeau.models.reservation import Reservation
 
@@ -23,6 +26,50 @@ _MONEY_RECEIVED = (
     PaymentStatus.REFUNDED,
     PaymentStatus.REFUND_FAILED,
 )
+
+
+def operation_fingerprint(method: str, path: str, body: dict) -> str:
+    payload = json.dumps(
+        {"method": method, "path": path, "body": body},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def get_idempotency_replay(
+    db: Session, key: str, fingerprint: str
+) -> IdempotencyRecord | None:
+    record = db.get(IdempotencyRecord, key)
+    if record is None:
+        return None
+    if record.fingerprint != fingerprint:
+        raise ConflictError(
+            "This Idempotency-Key was already used for a different operation.",
+            "idempotency_key_reused",
+        )
+    return record
+
+
+def save_idempotency(db: Session, key: str, fingerprint: str, body: dict) -> None:
+    db.add(
+        IdempotencyRecord(
+            key=key,
+            fingerprint=fingerprint,
+            response_status=200,
+            response_body=body,
+        )
+    )
+    db.commit()
+
+
+def payment_response(payment: Payment) -> dict:
+    return {
+        "status": payment.status.value,
+        "amountCents": payment.amount_cents,
+        "currency": payment.currency,
+        "checkoutUrl": payment.checkout_url,
+    }
 
 
 def _queue(db: Session, payment: Payment, kind: OutboxKind) -> None:

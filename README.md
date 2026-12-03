@@ -240,6 +240,7 @@ One API instance serves many salons. Each salon's frontend is configured with it
 ### Booking flow
 
 1. `POST /reservations` with an `Idempotency-Key` header (e.g. a UUID). Clients are reached by SMS, so `contact` must be `{"type": "phone", "value": "<E.164 number>"}`. The slot must be inside the stylist's working hours (in the salon's time zone) and the stylist must offer the service. The reservation is `pending_verification` and holds its slot for 15 minutes; overlapping bookings get `409 slot_unavailable`. Retrying with the same key and body returns the original reservation; the same key with a different body gets `409 idempotency_key_reused`.
+Payment retry and waive operations also require `Idempotency-Key`; matching retries replay the saved HTTP status and body, and reusing a key for a different operation gets `409 idempotency_key_reused`.
 2. A 6-digit code is queued for SMS in the same transaction (the outbox worker sends it).
 3. `POST /reservations/{reservationId}/confirm` with `{"code": "123456"}` confirms it. After 5 wrong codes, or once the hold runs out, the slot is released.
 4. Staff reschedule with `PUT` or cancel with `DELETE`, sending the `version` they read in an `If-Match` header. A missing header gets `428`; a stale version gets `412`, so a reschedule and a cancel made at the same time can't silently overwrite each other.
