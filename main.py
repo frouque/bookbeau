@@ -20,7 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-register_error_handlers(app)
+register_error_handlers(app, settings.max_request_body_bytes)
 app.include_router(api_router)
 
 

@@ -11,4 +11,5 @@ class APIModel(BaseModel):
         validate_by_alias=True,
         serialize_by_alias=True,
         from_attributes=True,
+        extra="forbid",
     )
