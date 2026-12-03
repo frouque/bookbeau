@@ -1494,6 +1494,18 @@ paths:
         schema:
           type: integer
           title: Reservation Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: A unique value (e.g. a UUID) per booking; resend the same one
+            when retrying.
+          title: Idempotency-Key
+        description: A unique value (e.g. a UUID) per booking; resend the same one
+          when retrying.
       responses:
         '200':
           description: Successful Response
@@ -1546,6 +1558,18 @@ paths:
         schema:
           type: integer
           title: Reservation Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: A unique value (e.g. a UUID) per booking; resend the same one
+            when retrying.
+          title: Idempotency-Key
+        description: A unique value (e.g. a UUID) per booking; resend the same one
+          when retrying.
       responses:
         '200':
           description: Successful Response
@@ -1638,6 +1662,33 @@ paths:
                   type: string
                 type: object
                 title: Response Read Root  Get
+  /ready:
+    get:
+      tags:
+      - Health
+      summary: Database Readiness
+      operationId: readiness_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+                title: Response Readiness Ready Get
+        '503':
+          description: Database unavailable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  database:
+                    type: string
 components:
   schemas:
     AuthResponse:
@@ -1652,6 +1703,7 @@ components:
         user:
           $ref: '#/components/schemas/UserRead'
       type: object
+      additionalProperties: false
       required:
       - accessToken
       - user
@@ -1668,6 +1720,7 @@ components:
           title: Value
           description: E.164 phone number, e.g. +15145550123
       type: object
+      additionalProperties: false
       required:
       - type
       - value
@@ -1678,6 +1731,7 @@ components:
       required:
       - error
       - message
+      - correlationId
       properties:
         error:
           type: string
@@ -1685,6 +1739,9 @@ components:
         message:
           type: string
           description: Human-readable explanation.
+        correlationId:
+          type: string
+          description: Correlation ID for tracing this request and its response.
         details:
           type: array
           description: Present for request validation errors.
@@ -1728,6 +1785,7 @@ components:
           title: Stylistid
           description: Omit or null for feedback about the salon.
       type: object
+      additionalProperties: false
       required:
       - rating
       title: FeedbackCreate
@@ -1764,6 +1822,7 @@ components:
           format: date-time
           title: Createdat
       type: object
+      additionalProperties: false
       required:
       - rating
       - id
@@ -1789,6 +1848,7 @@ components:
           - type: 'null'
           title: Comment
       type: object
+      additionalProperties: false
       required:
       - rating
       title: FeedbackUpdate
@@ -1815,6 +1875,7 @@ components:
           title: Stylistid
           description: Omit or null for a salon-wide post.
       type: object
+      additionalProperties: false
       required:
       - url
       title: MediaCreate
@@ -1843,6 +1904,7 @@ components:
           format: date-time
           title: Createdat
       type: object
+      additionalProperties: false
       required:
       - url
       - id
@@ -1863,6 +1925,7 @@ components:
           - type: 'null'
           title: Caption
       type: object
+      additionalProperties: false
       required:
       - url
       title: MediaUpdate
@@ -1884,6 +1947,7 @@ components:
           title: Checkouturl
           description: Set once the checkout is ready.
       type: object
+      additionalProperties: false
       required:
       - status
       - amountCents
@@ -1916,6 +1980,7 @@ components:
           description: The 6-digit code sent by SMS. Staff of the salon may leave
             it out.
       type: object
+      additionalProperties: false
       title: ReservationConfirm
     ReservationCreate:
       properties:
@@ -1938,6 +2003,7 @@ components:
         contact:
           $ref: '#/components/schemas/Contact'
       type: object
+      additionalProperties: false
       required:
       - stylistId
       - serviceId
@@ -1969,6 +2035,7 @@ components:
         status:
           $ref: '#/components/schemas/ReservationStatus'
       type: object
+      additionalProperties: false
       required:
       - id
       - stylistId
@@ -2034,6 +2101,7 @@ components:
           - type: 'null'
           description: The deposit, if the salon takes one.
       type: object
+      additionalProperties: false
       required:
       - id
       - stylistId
@@ -2074,6 +2142,7 @@ components:
           title: Starttime
           description: With a UTC offset, e.g. 2026-10-02T14:00:00Z
       type: object
+      additionalProperties: false
       required:
       - stylistId
       - serviceId
@@ -2102,6 +2171,7 @@ components:
         owner:
           $ref: '#/components/schemas/UserCreate'
       type: object
+      additionalProperties: false
       required:
       - name
       - timezone
@@ -2122,6 +2192,7 @@ components:
         salon:
           $ref: '#/components/schemas/SalonRead'
       type: object
+      additionalProperties: false
       required:
       - accessToken
       - user
@@ -2148,6 +2219,7 @@ components:
           description: Deposit taken when booking; 0 for none.
           default: 0
       type: object
+      additionalProperties: false
       required:
       - name
       - timezone
@@ -2175,6 +2247,7 @@ components:
           type: integer
           title: Id
       type: object
+      additionalProperties: false
       required:
       - name
       - timezone
@@ -2207,6 +2280,7 @@ components:
             pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,8}|(?=[\d.]{1,11}0*$)\d{0,8}\.\d{0,2}0*$)
           title: Price
       type: object
+      additionalProperties: false
       required:
       - name
       - durationMinutes
@@ -2239,6 +2313,7 @@ components:
           type: integer
           title: Id
       type: object
+      additionalProperties: false
       required:
       - name
       - durationMinutes
@@ -2253,6 +2328,7 @@ components:
           type: array
           title: Serviceids
       type: object
+      additionalProperties: false
       required:
       - serviceIds
       title: StylistServicesUpdate
@@ -2274,6 +2350,7 @@ components:
           minLength: 1
           title: Displayname
       type: object
+      additionalProperties: false
       required:
       - email
       - password
@@ -2289,6 +2366,7 @@ components:
           type: string
           title: Password
       type: object
+      additionalProperties: false
       required:
       - email
       - password
@@ -2307,6 +2385,7 @@ components:
         role:
           $ref: '#/components/schemas/UserRole'
       type: object
+      additionalProperties: false
       required:
       - id
       - salonId
@@ -2335,6 +2414,7 @@ components:
           format: date-time
           title: Createdat
       type: object
+      additionalProperties: false
       required:
       - id
       - salonId
@@ -2368,6 +2448,7 @@ components:
           title: Endtime
           description: Salon local time, e.g. 17:00
       type: object
+      additionalProperties: false
       required:
       - weekday
       - startTime

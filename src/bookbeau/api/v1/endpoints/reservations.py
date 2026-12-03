@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, status
+from fastapi.responses import JSONResponse
 
 from bookbeau.api.v1.dependencies import CurrentUser, DbSession, OptionalUser
 from bookbeau.models.payment import Payment
@@ -15,7 +16,6 @@ from bookbeau.schemas.reservation import (
 )
 from bookbeau.services import payments as payment_service
 from bookbeau.services import reservations as reservation_service
-from bookbeau.services.users import get_user
 
 router = APIRouter(tags=["Reservations"])
 
@@ -26,6 +26,15 @@ IdempotencyKey = Annotated[
         min_length=1,
         max_length=255,
         description="A unique value (e.g. a UUID) per booking; resend the same one when retrying.",
+    ),
+]
+OptionalIdempotencyKey = Annotated[
+    str | None,
+    Header(
+        alias="Idempotency-Key",
+        min_length=1,
+        max_length=255,
+        description="Reuse this key to replay the same payment operation.",
     ),
 ]
 IfMatch = Annotated[
@@ -96,7 +105,6 @@ def list_salon_reservations(
     description="Public, for showing which slots are taken. Leaves out who booked them.",
 )
 def list_stylist_reservations(stylist_id: int, db: DbSession) -> list[Reservation]:
-    get_user(db, stylist_id)
     return reservation_service.list_busy_slots(db, stylist_id)
 
 
@@ -156,16 +164,43 @@ def get_payment(reservation_id: int, db: DbSession) -> Payment:
     response_model=PaymentRead,
     summary="Retry a failed deposit checkout or refund (owner, or its stylist)",
 )
-def retry_payment(reservation_id: int, db: DbSession, user: CurrentUser) -> Payment:
+def retry_payment(
+    reservation_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    idempotency_key: IdempotencyKey,
+) -> JSONResponse:
+    fingerprint = payment_service.operation_fingerprint(
+        "POST", f"/reservations/{reservation_id}/payment/retry", {}
+    )
+    replay = payment_service.get_idempotency_replay(db, idempotency_key, fingerprint)
+    if replay is not None:
+        return JSONResponse(status_code=replay.response_status, content=replay.response_body)
     reservation = reservation_service.get_reservation(db, user, reservation_id)
-    return payment_service.retry_payment(db, reservation)
-
+    payment = payment_service.retry_payment(db, reservation)
+    body = payment_service.payment_response(payment)
+    payment_service.save_idempotency(db, idempotency_key, fingerprint, body)
+    return JSONResponse(status_code=200, content=body)
 
 @router.post(
     "/reservations/{reservation_id}/payment/waive",
     response_model=PaymentRead,
     summary="Waive the deposit (owner, or its stylist)",
 )
-def waive_payment(reservation_id: int, db: DbSession, user: CurrentUser) -> Payment:
+def waive_payment(
+    reservation_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    idempotency_key: IdempotencyKey,
+) -> JSONResponse:
+    fingerprint = payment_service.operation_fingerprint(
+        "POST", f"/reservations/{reservation_id}/payment/waive", {}
+    )
+    replay = payment_service.get_idempotency_replay(db, idempotency_key, fingerprint)
+    if replay is not None:
+        return JSONResponse(status_code=replay.response_status, content=replay.response_body)
     reservation = reservation_service.get_reservation(db, user, reservation_id)
-    return payment_service.waive_payment(db, reservation)
+    payment = payment_service.waive_payment(db, reservation)
+    body = payment_service.payment_response(payment)
+    payment_service.save_idempotency(db, idempotency_key, fingerprint, body)
+    return JSONResponse(status_code=200, content=body)

@@ -2,13 +2,13 @@ from sqlalchemy import delete, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import APIError, not_found
+from bookbeau.core.errors import ConflictError, InvalidRequestError, not_found
 from bookbeau.models.service import Service, stylist_services
 from bookbeau.schemas.service import ServiceIn
 
 
-def _name_taken() -> APIError:
-    return APIError(409, "service_exists", "A service with this name already exists.")
+def _name_taken() -> ConflictError:
+    return ConflictError("A service with this name already exists.", "service_exists")
 
 
 def list_services(db: Session, salon_id: int) -> list[Service]:
@@ -76,7 +76,7 @@ def set_stylist_services(
         )
     )
     if missing := sorted(wanted - found):
-        raise APIError(400, "invalid_request", f"Unknown service ids: {missing}.")
+        raise InvalidRequestError(f"Unknown service ids: {missing}.")
 
     db.execute(delete(stylist_services).where(stylist_services.c.stylist_id == stylist_id))
     if wanted:

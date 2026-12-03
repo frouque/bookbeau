@@ -110,6 +110,46 @@ def test_booking_queues_the_checkout_in_the_same_transaction(client, deposit, ch
     }
 
 
+def test_double_submit_booking_with_deposit_creates_one_charge(client, deposit, checkouts):
+    first = client.post(
+        "/reservations",
+        json=booking(deposit),
+        headers={**deposit["stylist"]["headers"], "Idempotency-Key": "double-deposit"},
+    )
+    second = client.post(
+        "/reservations",
+        json=booking(deposit),
+        headers={**deposit["stylist"]["headers"], "Idempotency-Key": "double-deposit"},
+    )
+    assert first.status_code == second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+
+    with SessionLocal() as db:
+        assert db.query(OutboxMessage).filter_by(kind=OutboxKind.PAYMENT).count() == 1
+    run_worker()
+    assert len(checkouts) == 1
+
+
+def test_payment_operation_replay_and_key_mismatch(client, deposit, checkouts):
+    r = book(client, booking(deposit)).json()
+    run_worker()
+    owner = deposit["owner"]
+    key_headers = {**owner["headers"], "Idempotency-Key": "expire-payment-action"}
+    stripe_event(client, "checkout.session.expired", session(payment_id(r["id"])))
+
+    first = client.post(f"/reservations/{r['id']}/payment/retry", headers=key_headers)
+    replay = client.post(f"/reservations/{r['id']}/payment/retry", headers=key_headers)
+    assert first.status_code == replay.status_code == 200
+    assert replay.json() == first.json()
+
+    mismatch = client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers=key_headers,
+    )
+    assert mismatch.status_code == 409
+    assert mismatch.json()["error"] == "idempotency_key_reused"
+
+
 def test_webhook_marks_the_deposit_paid_once(client, deposit, checkouts):
     r = book(client, booking(deposit)).json()
     run_worker()
@@ -148,7 +188,8 @@ def test_expired_checkout_fails_and_staff_retry_or_waive(client, deposit, checko
     assert flagged[0]["payment"]["status"] == "failed"
 
     # Retry: a new checkout, under a new idempotency key.
-    resp = client.post(f"/reservations/{r['id']}/payment/retry", headers=deposit["stylist"]["headers"])
+    headers = {**deposit["stylist"]["headers"], "Idempotency-Key": "retry-deposit"}
+    resp = client.post(f"/reservations/{r['id']}/payment/retry", headers=headers)
     assert resp.status_code == 200
     assert resp.json() == {"status": "pending", "amountCents": 800, "currency": "cad", "checkoutUrl": None}
     run_worker()
@@ -160,11 +201,17 @@ def test_expired_checkout_fails_and_staff_retry_or_waive(client, deposit, checko
     stripe_event(client, "checkout.session.expired", session(pid, "cs_test_1"))
     assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "awaiting_payment"
 
-    resp = client.post(f"/reservations/{r['id']}/payment/retry", headers=owner["headers"])
+    resp = client.post(
+        f"/reservations/{r['id']}/payment/retry",
+        headers={**owner["headers"], "Idempotency-Key": "retry-failed-deposit"},
+    )
     assert resp.status_code == 409
     assert resp.json()["error"] == "payment_not_failed"
 
-    resp = client.post(f"/reservations/{r['id']}/payment/waive", headers=owner["headers"])
+    resp = client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers={**owner["headers"], "Idempotency-Key": "waive-deposit"},
+    )
     assert resp.json()["status"] == "waived"
 
 
@@ -180,7 +227,10 @@ def test_checkout_that_cannot_be_created_fails(client, deposit, monkeypatch):
 
 def test_waived_before_the_worker_runs_skips_the_checkout(client, deposit, checkouts):
     r = book(client, booking(deposit)).json()
-    client.post(f"/reservations/{r['id']}/payment/waive", headers=deposit["owner"]["headers"])
+    client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers={**deposit["owner"]["headers"], "Idempotency-Key": "waive-before-worker"},
+    )
     run_worker()
     assert checkouts == []
     with SessionLocal() as db:
@@ -192,13 +242,19 @@ def test_paid_deposit_cannot_be_waived_and_staff_only(client, deposit, checkouts
     r = book(client, booking(deposit)).json()
     run_worker()
     stripe_event(client, "checkout.session.completed", session(payment_id(r["id"]), payment_status="paid"))
-    resp = client.post(f"/reservations/{r['id']}/payment/waive", headers=deposit["owner"]["headers"])
+    resp = client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers={**deposit["owner"]["headers"], "Idempotency-Key": "paid-waive"},
+    )
     assert resp.status_code == 409
     assert resp.json()["error"] == "payment_already_paid"
 
     url = f"/reservations/{r['id']}/payment/waive"
-    assert client.post(url).status_code == 401
-    assert client.post(url, headers=make_stylist("alex")["headers"]).status_code == 403
+    assert client.post(url, headers={"Idempotency-Key": "missing-auth"}).status_code == 401
+    assert client.post(
+        url,
+        headers={**make_stylist("alex")["headers"], "Idempotency-Key": "wrong-stylist"},
+    ).status_code == 403
 
 
 # --- Refunds -----------------------------------------------------------------
@@ -262,7 +318,10 @@ def test_cancelling_stops_collecting_an_unpaid_deposit(client, deposit, checkout
     assert payment["checkoutUrl"] is None
     run_worker()
     assert refunds == []
-    resp = client.post(f"/reservations/{r['id']}/payment/waive", headers=deposit["owner"]["headers"])
+    resp = client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers={**deposit["owner"]["headers"], "Idempotency-Key": "cancelled-waive"},
+    )
     assert resp.status_code == 409
 
 
@@ -298,7 +357,10 @@ def test_failed_refund_needs_attention_and_can_be_retried(client, deposit, check
     assert [x["id"] for x in flagged] == [r["id"]]
 
     monkeypatch.setattr(worker.payments, "refund", real_refund)
-    resp = client.post(f"/reservations/{r['id']}/payment/retry", headers=owner["headers"])
+    resp = client.post(
+        f"/reservations/{r['id']}/payment/retry",
+        headers={**owner["headers"], "Idempotency-Key": "retry-refund"},
+    )
     assert resp.json()["status"] == "refunding"
     run_worker()
     assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"

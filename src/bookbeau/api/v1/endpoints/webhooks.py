@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Header, Request
 
 from bookbeau.api.v1.dependencies import DbSession
 from bookbeau.core.config import settings
-from bookbeau.core.errors import APIError
+from bookbeau.core.errors import InvalidRequestError, ServiceUnavailableError
 from bookbeau.integrations.payments import parse_webhook
 from bookbeau.services.payments import handle_stripe_event
 
@@ -28,10 +28,14 @@ def stripe_webhook(
     stripe_signature: Annotated[str | None, Header(alias="Stripe-Signature")] = None,
 ) -> dict[str, bool]:
     if not settings.stripe_webhook_secret:
-        raise APIError(503, "payments_not_configured", "STRIPE_WEBHOOK_SECRET is not set.")
+        raise ServiceUnavailableError(
+            "STRIPE_WEBHOOK_SECRET is not set.", "payments_not_configured"
+        )
     try:
         event = parse_webhook(body, stripe_signature)
     except (ValueError, stripe.SignatureVerificationError):
-        raise APIError(400, "invalid_signature", "The event is not signed by Stripe.") from None
+        raise InvalidRequestError(
+            "The event is not signed by Stripe.", "invalid_signature"
+        ) from None
     handle_stripe_event(db, event)
     return {"received": True}

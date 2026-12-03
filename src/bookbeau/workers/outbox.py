@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from bookbeau.core.config import settings
+from bookbeau.core.logging import configure_json_logging, correlation_id
 from bookbeau.db.session import SessionLocal
 from bookbeau.integrations import PermanentError, payments, sms
 from bookbeau.models.outbox import OutboxKind, OutboxMessage, OutboxStatus
@@ -65,7 +66,11 @@ def _send_sms(db: Session, message: OutboxMessage, now: datetime) -> bool:
         reservation.status == ReservationStatus.CONFIRMED and reservation.start_time > now
     ):
         return False  # cancelled, or the appointment is already over
-    sms.send_sms(message.payload["to"], message.payload["body"])
+    sms.send_sms(
+        message.payload["to"],
+        message.payload["body"],
+        idempotency_key=f"outbox-{message.id}",
+    )
     return True
 
 
@@ -133,29 +138,33 @@ def _forget_code(message: OutboxMessage) -> None:
 
 def _process(db: Session, message: OutboxMessage, now: datetime) -> None:
     message.attempts += 1
+    token = correlation_id.set(str(message.payload.get("correlationId", "-")))
     try:
-        if message.kind == OutboxKind.SMS:
-            done = _send_sms(db, message, now)
-        elif message.kind == OutboxKind.PAYMENT:
-            done = _create_checkout(db, message, now)
+        try:
+            if message.kind == OutboxKind.SMS:
+                done = _send_sms(db, message, now)
+            elif message.kind == OutboxKind.PAYMENT:
+                done = _create_checkout(db, message, now)
+            else:
+                done = _refund(db, message)
+        except SQLAlchemyError:
+            raise  # our own database, not the foreign service: handled by run()
+        except PermanentError as exc:
+            _give_up(db, message, str(exc))
+        except Exception as exc:  # network errors, timeouts, rate limits, outages
+            error = f"{type(exc).__name__}: {exc}"
+            if message.attempts >= MAX_ATTEMPTS:
+                _give_up(db, message, error)
+            else:
+                message.last_error = error
+                message.next_attempt_at = now + retry_delay(message.attempts)
+                logger.info("Outbox %s failed (attempt %s), retrying: %s", message.id, message.attempts, error)
         else:
-            done = _refund(db, message)
-    except SQLAlchemyError:
-        raise  # our own database, not the foreign service: handled by run()
-    except PermanentError as exc:
-        _give_up(db, message, str(exc))
-    except Exception as exc:  # network errors, timeouts, rate limits, outages
-        error = f"{type(exc).__name__}: {exc}"
-        if message.attempts >= MAX_ATTEMPTS:
-            _give_up(db, message, error)
-        else:
-            message.last_error = error
-            message.next_attempt_at = now + retry_delay(message.attempts)
-            logger.info("Outbox %s failed (attempt %s), retrying: %s", message.id, message.attempts, error)
-    else:
-        message.status = OutboxStatus.SENT if done else OutboxStatus.CANCELLED
-    if message.status != OutboxStatus.PENDING:
-        _forget_code(message)
+            message.status = OutboxStatus.SENT if done else OutboxStatus.CANCELLED
+        if message.status != OutboxStatus.PENDING:
+            _forget_code(message)
+    finally:
+        correlation_id.reset(token)
 
 
 def process_due(db: Session, now: datetime | None = None) -> int:
@@ -173,7 +182,7 @@ def process_due(db: Session, now: datetime | None = None) -> int:
 
 
 def run() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    configure_json_logging(level=logging.INFO)
     logger.info(
         "Outbox worker started (SMS: %s, payments: %s)", settings.sms_backend, settings.payments_backend
     )

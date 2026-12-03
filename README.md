@@ -135,7 +135,7 @@ docker compose down -v
 docker compose up -d --build
 $env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
 $env:JWT_SECRET = "local-development-secret-at-least-32-characters"
-uv run python .\src\bookbeau\seed_demo.py
+uv run python -m bookbeau.demos.seed_demo
 ```
 
 > **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
@@ -173,6 +173,41 @@ uv run pytest
 docker stop bookbeau-test-db
 ```
 
+## Concurrency Race Demonstration
+
+With PostgreSQL available and `TEST_DATABASE_URL` or `DATABASE_URL` configured,
+run the before/after slot-race demo:
+
+```powershell
+uv run python -m bookbeau.demos.concurrency_demo
+```
+
+The script creates an isolated demonstration schema and fires six simultaneous
+booking inserts for the same stylist and time. It first shows the unprotected
+table allowing all six inserts, then enables the PostgreSQL exclusion
+constraint and shows one insert winning with five rejected as overlaps. The
+schema is removed when the demonstration finishes.
+
+## OpenAPI Conformance
+
+With the API running, compare its live `/openapi.json` document against the committed
+`openapi.yaml` contract:
+
+```powershell
+uv run python tests/test_live_openapi_contract.py --base-url http://localhost:8000
+```
+
+The check exits non-zero when paths, operations, success responses, security requirements,
+or schemas differ.
+
+If port `8000` is served by Docker, rebuild and recreate the backend after contract or route
+changes:
+
+```powershell
+docker compose up --build -d backend
+uv run python tests/test_live_openapi_contract.py --base-url http://localhost:8000
+```
+
 ## API Overview
 
 All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>"}`; invalid input returns `400 invalid_request`.
@@ -205,6 +240,7 @@ One API instance serves many salons. Each salon's frontend is configured with it
 ### Booking flow
 
 1. `POST /reservations` with an `Idempotency-Key` header (e.g. a UUID). Clients are reached by SMS, so `contact` must be `{"type": "phone", "value": "<E.164 number>"}`. The slot must be inside the stylist's working hours (in the salon's time zone) and the stylist must offer the service. The reservation is `pending_verification` and holds its slot for 15 minutes; overlapping bookings get `409 slot_unavailable`. Retrying with the same key and body returns the original reservation; the same key with a different body gets `409 idempotency_key_reused`.
+Payment retry and waive operations also require `Idempotency-Key`; matching retries replay the saved HTTP status and body, and reusing a key for a different operation gets `409 idempotency_key_reused`.
 2. A 6-digit code is queued for SMS in the same transaction (the outbox worker sends it).
 3. `POST /reservations/{reservationId}/confirm` with `{"code": "123456"}` confirms it. After 5 wrong codes, or once the hold runs out, the slot is released.
 4. Staff reschedule with `PUT` or cancel with `DELETE`, sending the `version` they read in an `If-Match` header. A missing header gets `428`; a stale version gets `412`, so a reschedule and a cancel made at the same time can't silently overwrite each other.
@@ -215,7 +251,7 @@ Once a confirmed reservation's end time has passed, staff listings show it as `c
 
 ### Text messages and deposits
 
-`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
+`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Every Twilio SMS and Stripe checkout/refund retry uses a stable provider `Idempotency-Key` derived from the outbox row (`outbox-{id}`). Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
 
 - **Verification code**: texted right away. Its code is masked in the outbox once sent.
 - **Reminder**: when a reservation is confirmed, a reminder is scheduled for 24 hours before the appointment. Rescheduling moves it; cancelling drops it.

@@ -4,7 +4,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import APIError
+from bookbeau.core.errors import ForbiddenError, UnauthorizedError
 from bookbeau.core.security import decode_access_token
 from bookbeau.db.session import get_db
 from bookbeau.models.user import User, UserRole
@@ -16,8 +16,8 @@ _bearer = HTTPBearer(auto_error=False)
 BearerCredentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
 
 
-def _invalid_token() -> APIError:
-    return APIError(401, "invalid_token", "The access token is invalid or has expired.")
+def _invalid_token() -> UnauthorizedError:
+    return UnauthorizedError("The access token is invalid or has expired.", "invalid_token")
 
 
 def get_optional_user(db: DbSession, credentials: BearerCredentials) -> User | None:
@@ -33,13 +33,13 @@ def get_optional_user(db: DbSession, credentials: BearerCredentials) -> User | N
 
 def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -> User:
     if user is None:
-        raise APIError(401, "not_authenticated", "A bearer token is required.")
+        raise UnauthorizedError("A bearer token is required.")
     return user
 
 
 def require_owner(user: Annotated[User, Depends(get_current_user)]) -> User:
     if user.role != UserRole.OWNER:
-        raise APIError(403, "forbidden", "Only the salon owner can do this.")
+        raise ForbiddenError("Only the salon owner can do this.")
     return user
 
 

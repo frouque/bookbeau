@@ -67,7 +67,7 @@ def clean_tables():
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(app, raise_server_exceptions=False)
 
 
 def bearer(token: str) -> dict[str, str]:

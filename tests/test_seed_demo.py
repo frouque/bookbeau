@@ -10,7 +10,7 @@ from bookbeau.models.salon import Salon
 from bookbeau.models.service import Service, stylist_services
 from bookbeau.models.user import User, UserRole
 from bookbeau.models.working_hours import WorkingHours
-from bookbeau.seed_demo import seed_demo_data
+from bookbeau.demos.seed_demo import seed_demo_data
 
 def _counts(db: Session) -> tuple[int, ...]:
     models = (Salon, User, Service, WorkingHours, Feedback, Media, Reservation)

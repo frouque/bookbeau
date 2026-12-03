@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import APIError, not_found
+from bookbeau.core.errors import ForbiddenError, not_found
 from bookbeau.models.salon import Salon
 from bookbeau.models.user import User, UserRole
 from bookbeau.schemas.salon import SalonCreate, SalonIn
@@ -27,7 +27,7 @@ def update_salon(db: Session, owner: User, salon_id: int, data: SalonIn) -> Salo
     salon = get_salon(db, salon_id)
     # Salons are public, so another salon's is forbidden rather than hidden.
     if salon.id != owner.salon_id:
-        raise APIError(403, "forbidden", "You can only manage your own salon.")
+        raise ForbiddenError("You can only manage your own salon.")
     for field, value in data.model_dump(by_alias=False).items():
         setattr(salon, field, value)
     db.commit()

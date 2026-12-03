@@ -2,7 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import APIError, not_found
+from bookbeau.core.errors import ConflictError, ForbiddenError, InvalidRequestError, UnauthorizedError, not_found
 from bookbeau.core.security import hash_password, verify_password
 from bookbeau.models.user import User, UserRole
 from bookbeau.schemas.user import UserCreate
@@ -23,7 +23,7 @@ def ensure_stylist_exists(db: Session, salon_id: int, stylist_id: int) -> None:
     """For a stylist id given in a request body: ids unknown to this salon are a bad request."""
     user = db.get(User, stylist_id)
     if user is None or user.salon_id != salon_id:
-        raise APIError(400, "invalid_request", "stylistId does not exist in this salon.")
+        raise InvalidRequestError("stylistId does not exist in this salon.")
 
 
 def ensure_can_manage(user: User, salon_id: int, stylist_id: int | None) -> None:
@@ -35,7 +35,7 @@ def ensure_can_manage(user: User, salon_id: int, stylist_id: int | None) -> None
         user.role == UserRole.OWNER or (stylist_id is not None and stylist_id == user.id)
     ):
         return
-    raise APIError(403, "forbidden", "You can only manage your own data.")
+    raise ForbiddenError("You can only manage your own data.")
 
 
 def add_user(db: Session, salon_id: int, data: UserCreate, role: UserRole) -> User:
@@ -52,7 +52,7 @@ def add_user(db: Session, salon_id: int, data: UserCreate, role: UserRole) -> Us
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise APIError(409, "email_taken", "An account with this email already exists.") from None
+        raise ConflictError("An account with this email already exists.", "email_taken") from None
     return user
 
 
@@ -64,5 +64,5 @@ def signup(db: Session, data: UserCreate, owner: User) -> User:
 def authenticate(db: Session, email: str, password: str) -> User:
     user = db.scalar(select(User).where(User.email == email.lower()))
     if not verify_password(password, user.password_hash if user else None):
-        raise APIError(401, "invalid_credentials", "Incorrect email or password.")
+        raise UnauthorizedError("Incorrect email or password.", "invalid_credentials")
     return user

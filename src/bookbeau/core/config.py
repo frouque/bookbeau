@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     # Browser origins of the salon frontends allowed to call the API, as a JSON
     # list, e.g. CORS_ORIGINS='["http://localhost:4000"]'.
     cors_origins: list[str] = []
+    max_request_body_bytes: int = Field(default=1_048_576, ge=1)
 
     # "console" only logs messages, for development without a Twilio account.
     sms_backend: Literal["console", "twilio"] = "console"
