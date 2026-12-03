@@ -1,4 +1,4 @@
-import { AsyncPipe, JsonPipe } from '@angular/common';
+import { AsyncPipe } from '@angular/common';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -8,7 +8,7 @@ import { FeedbackCreate, FeedbackRead } from '../core/api/models';
 import { FeedbackCarouselComponent } from '../shared/feedback-carousel.component';
 
 @Component({
-  imports: [AsyncPipe, JsonPipe, ReactiveFormsModule, FeedbackCarouselComponent],
+  imports: [AsyncPipe, ReactiveFormsModule, FeedbackCarouselComponent],
   template: `
     <div class="interior-page feedback-page">
       <header class="feedback-hero">

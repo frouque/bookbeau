@@ -22,6 +22,7 @@ import {
   UserCreate,
   UserLogin,
   UserPublic,
+  WorkingHoursBlock,
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -51,6 +52,12 @@ export class ApiService {
 
   getStylistServices(stylistId: number): Observable<ServiceRead[]> {
     return this.http.get<ServiceRead[]>(this.url(`/stylists/${stylistId}/services`));
+  }
+
+  getStylistWorkingHours(stylistId: number): Observable<WorkingHoursBlock[]> {
+    return this.http.get<WorkingHoursBlock[]>(
+      this.url(`/stylists/${stylistId}/working-hours`),
+    );
   }
 
   createService(body: ServiceIn): Observable<ServiceRead> {

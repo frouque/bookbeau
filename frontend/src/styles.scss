@@ -785,6 +785,83 @@ pre {
   min-height: 88px;
 }
 
+.catalog-list.compact .service-availability-row {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  padding: 1.5rem 0;
+}
+
+.service-availability-row h3 {
+  margin-bottom: 0.4rem;
+}
+
+.service-availability-row > div {
+  min-width: 0;
+}
+
+.service-slot-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  max-width: 620px;
+  padding: 0;
+}
+
+.service-slot-list li {
+  align-items: center;
+  border-top: 1px solid #eadbd7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.7rem 0;
+}
+
+.service-slot-list a {
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.no-service-slots {
+  color: #705f66;
+  font-size: 0.85rem;
+  margin-top: 0.75rem !important;
+}
+
+.availability-note {
+  color: #705f66;
+  font-size: 0.8rem;
+  margin: 0.5rem 0 0;
+}
+
+.booking-status,
+.selected-appointment {
+  background: #fbf7f5;
+  border-left: 3px solid #754255;
+  color: #532c3b;
+  line-height: 1.5;
+  margin: 0 0 1.25rem;
+  padding: 0.8rem 1rem;
+}
+
+.booking-timezone {
+  color: #705f66;
+  font-size: 0.8rem;
+  margin: 0 0 1.25rem;
+}
+
+.selected-appointment {
+  background: #eadbd7;
+}
+
+.available-slot-field {
+  margin-bottom: 1.5rem !important;
+}
+
+.available-slot-field select {
+  min-height: 52px;
+}
+
 .catalog-list.compact h3 {
   margin: 0;
 }
@@ -850,7 +927,7 @@ pre {
 
 .feedback-form-wrap {
   align-items: center;
-  background: #bcd2ea;
+  background: #eadbd7;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1168,7 +1245,8 @@ pre {
   padding: 5rem max(1.5rem, calc((100% - 1240px) / 2));
 }
 
-.staff-admin-grid > app-reservations-admin {
+.staff-admin-grid > app-reservations-admin,
+.staff-admin-grid > app-feedback-admin {
   grid-column: 1 / -1;
 }
 
@@ -1344,7 +1422,8 @@ pre {
     padding: 3rem 1.25rem;
   }
 
-  .staff-admin-grid > app-reservations-admin {
+  .staff-admin-grid > app-reservations-admin,
+  .staff-admin-grid > app-feedback-admin {
     grid-column: auto;
   }
 }

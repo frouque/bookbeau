@@ -55,6 +55,12 @@ export interface ServiceRead extends ServiceIn {
   price: string;
 }
 
+export interface WorkingHoursBlock {
+  weekday: number;
+  startTime: string;
+  endTime: string;
+}
+
 export interface FeedbackCreate {
   authorName?: string | null;
   rating: number;

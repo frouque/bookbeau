@@ -13,7 +13,7 @@ import { FeedbackCarouselComponent } from '../shared/feedback-carousel.component
         @if (media$ | async; as media) {
           <section class="hero" [style.background-image]="media.length ? 'linear-gradient(90deg, rgba(35,20,27,.78) 0%, rgba(35,20,27,.42) 58%, rgba(35,20,27,.12) 100%), url(' + media[0].url + ')' : 'linear-gradient(120deg, #754255, #532c3b)'">
             <div class="hero-copy">
-              <p class="eyebrow">Salon &amp; Studio · Established 2008</p>
+              <p class="eyebrow">Salon &amp; Studio · Established 2026</p>
               <h1>{{ salon.name }}</h1>
               <p class="hero-lede">Considered cuts, dimensional color and finishing work, shaped around you.</p>
               <p class="hero-meta">Appointments shown in {{ salon.timezone }} time.</p>

@@ -2,9 +2,10 @@ import { AsyncPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
+import { forkJoin, map, Observable } from 'rxjs';
 import { ApiService } from '../core/api/api.service';
-import { ServiceRead } from '../core/api/models';
+import { StylistAvailabilityService, StylistSchedule } from '../core/api/stylist-availability.service';
+import { AvailableAppointment, getAvailableAppointments, getServiceAppointments } from './availability';
 
 @Component({
   imports: [AsyncPipe, FormsModule, RouterLink],
@@ -53,6 +54,7 @@ import { ServiceRead } from '../core/api/models';
         <div class="catalog-heading">
           <p class="eyebrow dark">By appointment</p>
           <h2>Services by stylist</h2>
+          <p>Upcoming times shown in salon local time.</p>
         </div>
         <label class="select-field">
           Select a stylist
@@ -67,13 +69,35 @@ import { ServiceRead } from '../core/api/models';
             }
           </select>
         </label>
-        @if (stylistServices$ | async; as services) {
+        @if (stylistAvailability$ | async; as availability) {
+          <p class="availability-note">
+            Showing upcoming appointments in {{ availability.timeZone }} time.
+          </p>
           <div class="catalog-list compact">
-            @for (service of services; track service.id) {
-              <article>
-                <div><h3>{{ service.name }}</h3></div>
-                <p class="catalog-duration">{{ service.durationMinutes }} min</p>
-                <strong>{{ service.price }}</strong>
+            @for (service of availability.schedule.services; track service.id) {
+              <article class="service-availability-row">
+                <div>
+                  <h3>{{ service.name }}</h3>
+                  <p>{{ service.durationMinutes }} min · {{ service.price }}</p>
+                  @if (getServiceAppointments(availability.appointments, service.id); as slots) {
+                    @if (slots.length) {
+                      <ul class="service-slot-list">
+                        @for (slot of slots; track slot.key) {
+                          <li>
+                            <span>{{ slot.dateTimeLabel }}</span>
+                            <a
+                              routerLink="/book"
+                              [queryParams]="{ stylistId: slot.stylistId, serviceId: slot.serviceId, startTime: slot.startTime }">
+                              Book this time
+                            </a>
+                          </li>
+                        }
+                      </ul>
+                    } @else {
+                      <p class="no-service-slots">No available times in the next 30 days.</p>
+                    }
+                  }
+                </div>
               </article>
             } @empty {
               <p>This stylist has no listed services.</p>
@@ -93,13 +117,37 @@ import { ServiceRead } from '../core/api/models';
 })
 export class ServicesPageComponent {
   protected readonly api = inject(ApiService);
+  private readonly availabilityApi = inject(StylistAvailabilityService);
   protected readonly salon$ = this.api.getSalon();
   protected readonly services$ = this.api.getServices();
   protected readonly users$ = this.api.getUsers();
   protected selectedStylistId: number | null = null;
-  protected stylistServices$?: Observable<ServiceRead[]>;
+  protected stylistAvailability$?: Observable<{
+    schedule: StylistSchedule;
+    appointments: AvailableAppointment[];
+    timeZone: string;
+  }>;
 
   protected loadStylistServices(stylistId: number | null): void {
-    this.stylistServices$ = stylistId === null ? undefined : this.api.getStylistServices(stylistId);
+    this.stylistAvailability$ =
+      stylistId === null
+        ? undefined
+        : forkJoin({
+            schedule: this.availabilityApi.getScheduleById(stylistId),
+            salon: this.api.getSalon(),
+          }).pipe(
+            map(({ schedule, salon }) => ({
+              schedule,
+              appointments: getAvailableAppointments([schedule], salon.timezone),
+              timeZone: salon.timezone,
+            })),
+          );
+  }
+
+  protected getServiceAppointments(
+    appointments: AvailableAppointment[],
+    serviceId: number,
+  ): AvailableAppointment[] {
+    return getServiceAppointments(appointments, serviceId);
   }
 }
