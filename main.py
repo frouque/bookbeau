@@ -24,6 +24,8 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Browsers hide other response headers from the salon website.
+    expose_headers=["X-Correlation-ID"],
 )
 
 register_error_handlers(app, settings.max_request_body_bytes)

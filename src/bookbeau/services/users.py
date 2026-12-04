@@ -26,6 +26,11 @@ def ensure_stylist_exists(db: Session, salon_id: int, stylist_id: int) -> None:
         raise InvalidRequestError("stylistId does not exist in this salon.")
 
 
+def ensure_owner(user: User) -> None:
+    if user.role != UserRole.OWNER:
+        raise ForbiddenError("Only the salon owner can do this.")
+
+
 def ensure_can_manage(user: User, salon_id: int, stylist_id: int | None) -> None:
     """The owner manages everything in their salon; a stylist manages only their own data.
 
@@ -58,6 +63,7 @@ def add_user(db: Session, salon_id: int, data: UserCreate, role: UserRole) -> Us
 
 def signup(db: Session, data: UserCreate, owner: User) -> User:
     """The owner adds a stylist account to their own salon."""
+    ensure_owner(owner)
     return add_user(db, owner.salon_id, data, UserRole.STYLIST)
 
 

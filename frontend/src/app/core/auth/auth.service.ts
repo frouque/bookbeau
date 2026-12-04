@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { ApiService } from '../api/api.service';
-import { AuthResponse, UserCreate, UserLogin, UserRead } from '../api/models';
+import { AuthResponse, UserLogin, UserRead } from '../api/models';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -18,13 +18,15 @@ export class AuthService {
     this.storedUser ? (JSON.parse(this.storedUser) as UserRead) : null,
   );
   readonly isLoggedIn = computed(() => this.token() !== null);
+  readonly isOwner = computed(() => this.user()?.role === 'owner');
 
   login(body: UserLogin): Observable<AuthResponse> {
     return this.api.login(body).pipe(tap((response) => this.save(response)));
   }
 
-  signup(body: UserCreate): Observable<AuthResponse> {
-    return this.api.signup(body).pipe(tap((response) => this.save(response)));
+  /** Which buttons to show; the API enforces the same rule. */
+  canManage(stylistId: number | null | undefined): boolean {
+    return this.isOwner() || (stylistId != null && stylistId === this.user()?.id);
   }
 
   getToken(): string | null {

@@ -4,7 +4,7 @@ from bookbeau.api.v1.dependencies import CurrentUser, DbSession
 from bookbeau.models.working_hours import WorkingHours
 from bookbeau.schemas.working_hours import WorkingHoursBlock
 from bookbeau.services import working_hours as hours_service
-from bookbeau.services.users import ensure_can_manage, get_user
+from bookbeau.services.users import get_user
 
 router = APIRouter(tags=["Working hours"])
 
@@ -28,6 +28,4 @@ def list_working_hours(stylist_id: int, db: DbSession) -> list[WorkingHours]:
 def set_working_hours(
     stylist_id: int, blocks: list[WorkingHoursBlock], db: DbSession, user: CurrentUser
 ) -> list[WorkingHours]:
-    stylist = get_user(db, stylist_id)
-    ensure_can_manage(user, stylist.salon_id, stylist_id)
-    return hours_service.set_working_hours(db, stylist_id, blocks)
+    return hours_service.set_working_hours(db, user, stylist_id, blocks)

@@ -28,6 +28,9 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   return next(outgoing).pipe(
     tap((event: HttpEvent<unknown>) => {
       if (event instanceof HttpResponse) {
+        if (request.method !== 'GET') {
+          errors.dismiss();
+        }
         debug.record({
           method: request.method,
           url: request.urlWithParams,

@@ -1,9 +1,22 @@
-export function toApiDateTime(value: string): string {
-  return new Date(value).toISOString();
+import {
+  clockMinutes,
+  createPartsFormatter,
+  dateKeyFor,
+  getDateParts,
+  localDateTimeToUtc,
+  pad,
+} from './availability';
+
+/** A datetime-local value in the salon's time zone as UTC; null if the clocks skip that time. */
+export function toApiDateTime(value: string, timeZone: string): string | null {
+  const [date, time] = value.split('T');
+  return (
+    localDateTimeToUtc(date, clockMinutes(time), createPartsFormatter(timeZone))?.toISOString() ??
+    null
+  );
 }
 
-export function toDateTimeLocal(value: string): string {
-  const date = new Date(value);
-  const pad = (part: number): string => String(part).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+export function toDateTimeLocal(value: string, timeZone: string): string {
+  const parts = getDateParts(new Date(value), createPartsFormatter(timeZone));
+  return `${dateKeyFor(parts)}T${pad(parts.hour)}:${pad(parts.minute)}`;
 }

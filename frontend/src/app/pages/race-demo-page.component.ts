@@ -67,7 +67,7 @@ import { AvailableAppointment, getAvailableAppointments } from './availability';
           } @else {
             <p class="booking-status">Choose a stylist and service to see available times.</p>
           }
-          <label>Customer name <input formControlName="customerName" required maxlength="100"></label>
+          <label>Client name <input formControlName="customerName" required maxlength="100"></label>
           <label>Phone number (E.164) <input type="tel" formControlName="phone" required placeholder="+15145550123"></label>
           <label>Simultaneous bookings <input type="number" min="1" formControlName="count" required></label>
           <button type="submit" [disabled]="form.invalid || busy()">Fire simultaneous bookings</button>

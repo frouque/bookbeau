@@ -2,7 +2,7 @@ import { AsyncPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { forkJoin, map, Observable } from 'rxjs';
+import { forkJoin, map, Observable, shareReplay } from 'rxjs';
 import { ApiService } from '../core/api/api.service';
 import { StylistAvailabilityService, StylistSchedule } from '../core/api/stylist-availability.service';
 import { AvailableAppointment, getAvailableAppointments, getServiceAppointments } from './availability';
@@ -18,8 +18,8 @@ import { AvailableAppointment, getAvailableAppointments, getServiceAppointments 
           <p class="interior-lede">Every service begins with a consultation. Haircut prices are set by the stylist; color and grooming start at the prices shown.</p>
         </div>
         <div class="interior-hero-aside">
-          <strong>4.9★</strong>
-          <span>Guest-rated · {{ (salon$ | async)?.timezone || 'local' }} appointments</span>
+          @if (rating$ | async; as rating) { <strong>{{ rating }}★</strong> }
+          <span>{{ (rating$ | async) ? 'Guest-rated · ' : '' }}{{ (salon$ | async)?.timezone || 'local' }} appointments</span>
         </div>
       </header>
       <section class="catalog-section">
@@ -39,7 +39,7 @@ import { AvailableAppointment, getAvailableAppointments, getServiceAppointments 
                 <p>{{ service.description || 'A considered service tailored to you.' }}</p>
               </div>
               <p class="catalog-duration">{{ service.durationMinutes }} min</p>
-              <strong>{{ service.price }}</strong>
+              <strong>&#36;{{ service.price }}</strong>
               <a routerLink="/book" [queryParams]="{ serviceId: service.id }">Book</a>
             </article>
           } @empty {
@@ -78,7 +78,7 @@ import { AvailableAppointment, getAvailableAppointments, getServiceAppointments 
               <article class="service-availability-row">
                 <div>
                   <h3>{{ service.name }}</h3>
-                  <p>{{ service.durationMinutes }} min · {{ service.price }}</p>
+                  <p>{{ service.durationMinutes }} min · &#36;{{ service.price }}</p>
                   @if (getServiceAppointments(availability.appointments, service.id); as slots) {
                     @if (slots.length) {
                       <ul class="service-slot-list">
@@ -121,6 +121,15 @@ export class ServicesPageComponent {
   protected readonly salon$ = this.api.getSalon();
   protected readonly services$ = this.api.getServices();
   protected readonly users$ = this.api.getUsers();
+  /** The average of the salon's feedback, or null without any. */
+  protected readonly rating$ = this.api.getFeedback().pipe(
+    map((entries) =>
+      entries.length
+        ? (entries.reduce((sum, entry) => sum + entry.rating, 0) / entries.length).toFixed(1)
+        : null,
+    ),
+    shareReplay({ bufferSize: 1, refCount: true }),
+  );
   protected selectedStylistId: number | null = null;
   protected stylistAvailability$?: Observable<{
     schedule: StylistSchedule;

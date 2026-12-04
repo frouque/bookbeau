@@ -88,6 +88,16 @@ def _commit(db: Session) -> None:
         raise
 
 
+def _lock_schedule(db: Session, stylist_id: int) -> None:
+    """Make bookings of one stylist take turns until the transaction ends.
+
+    The overlap constraint alone prevents double-booking, but simultaneous inserts
+    wait on each other in it and deadlock. The weaker FOR NO KEY UPDATE lets other
+    tables keep referencing the stylist's row.
+    """
+    db.execute(select(User.id).where(User.id == stylist_id).with_for_update(key_share=True))
+
+
 def _expire_stale_holds(db: Session, stylist_id: int, now: datetime) -> None:
     """Mark the stylist's unconfirmed reservations whose hold ran out as expired.
 
@@ -237,6 +247,7 @@ def _create(
     now = datetime.now(UTC)
     start = data.start_time.astimezone(UTC)  # responses always give times in UTC
     stylist, service, salon, end = _check_booking(db, data.stylist_id, data.service_id, start, now)
+    _lock_schedule(db, stylist.id)
     _expire_stale_holds(db, stylist.id, now)
 
     code = f"{secrets.randbelow(10**6):06d}"
@@ -396,6 +407,7 @@ def _update(
         raise _invalid("stylistId does not exist in this salon.")
     # A stylist can't hand their booking to a colleague; the owner can.
     ensure_can_manage(user, reservation.salon_id, stylist.id)
+    _lock_schedule(db, stylist.id)
     _expire_stale_holds(db, stylist.id, now)
 
     reservation.stylist_id = stylist.id

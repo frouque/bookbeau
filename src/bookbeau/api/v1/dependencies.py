@@ -4,10 +4,11 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from bookbeau.core.errors import ForbiddenError, UnauthorizedError
+from bookbeau.core.errors import UnauthorizedError
 from bookbeau.core.security import decode_access_token
 from bookbeau.db.session import get_db
-from bookbeau.models.user import User, UserRole
+from bookbeau.models.user import User
+from bookbeau.services.users import ensure_owner
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -38,8 +39,7 @@ def get_current_user(user: Annotated[User | None, Depends(get_optional_user)]) -
 
 
 def require_owner(user: Annotated[User, Depends(get_current_user)]) -> User:
-    if user.role != UserRole.OWNER:
-        raise ForbiddenError("Only the salon owner can do this.")
+    ensure_owner(user)
     return user
 
 

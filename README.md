@@ -12,6 +12,21 @@
 
 A booking backend for beauty salons. One central API serves many salons: each salon's own website calls it to manage stylists, services, working hours, reservations, client feedback and portfolio media. Clients book without an account and confirm by SMS (Twilio); salons can take a deposit through Stripe Checkout.
 
+**Company:** BookBeau  
+**Product:** Beauty Salon Appointment Booking Service  
+**Founders:** Farouk Assoum and Amanda De Rosa
+
+## Features
+
+- **Salons and staff:** salons register themselves; the owner adds stylist accounts and manages the service catalog.
+- **Reservations:** clients book a stylist without an account and confirm with a code sent by SMS. A stylist can never be double-booked.
+- **Reminders:** an SMS is sent 24 hours before the appointment.
+- **Deposits:** an optional percentage of the price, paid through Stripe Checkout and refunded if the reservation is cancelled.
+- **Feedback and portfolio media** for the salon and each stylist.
+- **Failure handling:** SMS and payments are sent by a background worker with retries; staff see the reservations that need attention.
+
+**Tech stack:** FastAPI, SQLAlchemy, Alembic, PostgreSQL, Angular, Docker Compose, Twilio and Stripe. The API contract is [openapi.yaml](openapi.yaml), and the terms we use are in [GLOSSARY.md](GLOSSARY.md).
+
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (Python package and project manager)
@@ -149,17 +164,15 @@ The app is now running at:
 
 ## Demo Data
 
-To reset the local Compose database and populate it with demo data, run these commands from the repository folder in PowerShell:
+To reset the local Compose database and populate it with demo data, run these commands from the repository folder:
 
 ```powershell
 docker compose down -v
 docker compose up -d --build
-$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
-$env:JWT_SECRET = "local-development-secret-at-least-32-characters"
-uv run python -m bookbeau.demos.seed_demo
+docker compose exec backend python -m bookbeau.demos.seed_demo
 ```
 
-> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
+> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep.
 
 The seeder creates a "BookBeau Demo Salon" with staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records; other salons in the database are left untouched.
 
@@ -231,7 +244,7 @@ uv run python tests/test_live_openapi_contract.py --base-url http://localhost:80
 
 ## API Overview
 
-All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>"}`; invalid input returns `400 invalid_request`.
+All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>", "correlationId": "<id>"}`; invalid input returns `400 invalid_request`.
 
 Protected routes need an `Authorization: Bearer <accessToken>` header, using the token returned by `POST /salons`, `POST /users/signup` or `POST /users/login`. In Swagger UI, click **Authorize** and paste the token.
 
@@ -293,8 +306,6 @@ Set these in `.env`, then restart with `docker compose up --build`:
   ```
 
   It prints a webhook signing secret (`whsec_...`) at startup (also in `docker compose logs stripe-cli`). Put it in `STRIPE_WEBHOOK_SECRET` and restart the backend. Pay with the test card `4242 4242 4242 4242` (any future date and CVC); `4000 0000 0000 0002` is declined.
-
-Reservation requests require an `Idempotency-Key` header, a stylist, a service that stylist offers, a future start time with the salon's local UTC offset, and a phone number in E.164 format. The requested service must fit inside the stylist's working hours. The pending slot is held for 10 minutes; the customer confirms it with the six-digit SMS code, with a maximum of five attempts. Overlapping active reservations return `409 reservation_unavailable`.
 
 ## Project Setup (from scratch)
 

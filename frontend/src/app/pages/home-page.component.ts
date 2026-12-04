@@ -53,7 +53,7 @@ import { FeedbackCarouselComponent } from '../shared/feedback-carousel.component
                     <h3>{{ service.name }}</h3>
                     <p>{{ service.description || 'Tailored service from our salon team.' }}</p>
                     <a routerLink="/services">View <span aria-hidden="true">→</span></a>
-                    <strong>{{ service.price }}</strong>
+                    <strong>&#36;{{ service.price }}</strong>
                   </article>
                 } @empty {
                   <p>No services are listed.</p>

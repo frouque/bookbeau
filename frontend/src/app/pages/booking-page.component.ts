@@ -61,7 +61,7 @@ import { AvailableAppointment, getAvailableAppointments } from './availability';
                 (ngModelChange)="changeServiceFilter($event)">
                 <option [ngValue]="0">All services</option>
                 @for (service of services(); track service.id) {
-                  <option [ngValue]="service.id">{{ service.name }} · {{ service.price }}</option>
+                  <option [ngValue]="service.id">{{ service.name }} · &#36;{{ service.price }}</option>
                 }
               </select>
             </label>
@@ -93,7 +93,7 @@ import { AvailableAppointment, getAvailableAppointments } from './availability';
                 {{ slot.dateTimeLabel }} with {{ slot.stylistName }} · {{ slot.serviceName }}
               </p>
             }
-            <label>Customer name <input formControlName="customerName" required maxlength="100"></label>
+            <label>Your name <input formControlName="customerName" required maxlength="100"></label>
             <label>Phone number (E.164) <input formControlName="phone" type="tel" required placeholder="+15145550123"></label>
             @if (salon()?.depositPercent; as percent) {
               <p class="booking-status">
@@ -127,7 +127,10 @@ import { AvailableAppointment, getAvailableAppointments } from './availability';
             }
             <form [formGroup]="confirmForm" (ngSubmit)="confirm()" class="panel">
               <label>Verification code <input formControlName="code" inputmode="numeric" maxlength="6"></label>
-              <button type="submit" [disabled]="busy()">Confirm with backend</button>
+              @if (confirmError(); as message) {
+                <p class="login-error" role="alert">{{ message }}</p>
+              }
+              <button type="submit" [disabled]="busy()">Confirm appointment</button>
             </form>
           </section>
         }
@@ -144,6 +147,7 @@ export class BookingPageComponent {
   protected readonly loadingAvailability = signal(true);
   protected readonly availabilityError = signal<string | null>(null);
   protected readonly bookingError = signal<string | null>(null);
+  protected readonly confirmError = signal<string | null>(null);
   protected readonly salon = signal<SalonRead | null>(null);
   protected readonly schedules = signal<StylistSchedule[]>([]);
   protected readonly stylistFilter = signal(
@@ -252,6 +256,7 @@ export class BookingPageComponent {
     if (!reservation || this.busy()) {
       return;
     }
+    this.confirmError.set(null);
     this.busy.set(true);
     this.api
       .confirmReservation(reservation.id, { code: this.confirmForm.controls.code.value || null })
@@ -259,10 +264,16 @@ export class BookingPageComponent {
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.busy.set(false)),
       )
-      .subscribe((response) => {
-        this.confirmed.set(response);
-        // Once rendered, bring the confirmation and the deposit into view.
-        setTimeout(() => document.querySelector('.booking-confirmed')?.scrollIntoView());
+      .subscribe({
+        next: (response) => {
+          this.confirmed.set(response);
+          // Once rendered, bring the confirmation and the deposit into view.
+          setTimeout(() => document.querySelector('.booking-confirmed')?.scrollIntoView());
+        },
+        error: (error: unknown) =>
+          this.confirmError.set(
+            this.errorMessage(error, 'The appointment could not be confirmed. Please try again.'),
+          ),
       });
   }
 
@@ -270,6 +281,7 @@ export class BookingPageComponent {
     this.result.set(null);
     this.confirmed.set(null);
     this.selectedSlot.set(null);
+    this.confirmError.set(null);
     this.confirmForm.reset();
     this.refreshAvailability();
   }
@@ -281,8 +293,16 @@ export class BookingPageComponent {
       .pipe(
         switchMap(({ salon, stylists }) =>
           this.availabilityApi
-            .getSchedules(stylists.filter((stylist) => stylist.role === 'stylist'))
-            .pipe(map((schedules) => ({ salon, schedules }))),
+            .getSchedules(stylists)
+            .pipe(
+              map((schedules) => ({
+                salon,
+                // The owner is listed too if they take appointments.
+                schedules: schedules.filter(
+                  ({ stylist, services }) => stylist.role === 'stylist' || services.length,
+                ),
+              })),
+            ),
         ),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loadingAvailability.set(false)),
@@ -316,17 +336,23 @@ export class BookingPageComponent {
       .subscribe({
         next: (response: HttpResponse<ReservationRead>) => {
           this.result.set(response.body);
+          this.confirmError.set(null);
           this.confirmed.set(null);
         },
         error: (error: unknown) => {
-          this.bookingError.set(this.bookingErrorMessage(error));
+          this.bookingError.set(
+            this.errorMessage(
+              error,
+              'The appointment could not be booked. Please choose another available time and try again.',
+            ),
+          );
           this.selectedSlot.set(null);
           this.refreshAvailability();
         },
       });
   }
 
-  private bookingErrorMessage(error: unknown): string {
+  private errorMessage(error: unknown, fallback: string): string {
     if (error instanceof HttpErrorResponse) {
       const body: unknown = error.error;
       if (body && typeof body === 'object') {
@@ -338,6 +364,6 @@ export class BookingPageComponent {
         }
       }
     }
-    return 'The appointment could not be booked. Please choose another available time and try again.';
+    return fallback;
   }
 }

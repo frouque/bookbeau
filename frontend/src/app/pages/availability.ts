@@ -22,16 +22,7 @@ export function getAvailableAppointments(
   serviceId = 0,
   now = new Date(),
 ): AvailableAppointment[] {
-  const partsFormatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  });
+  const partsFormatter = createPartsFormatter(timeZone);
   const labelFormatter = new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'short',
@@ -125,7 +116,20 @@ function overlapsBusySlot(
   });
 }
 
-function localDateTimeToUtc(
+export function createPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+}
+
+export function localDateTimeToUtc(
   dateKey: string,
   minuteOfDay: number,
   formatter: Intl.DateTimeFormat,
@@ -162,7 +166,7 @@ function localDateTimeToUtc(
     : null;
 }
 
-function getDateParts(date: Date, formatter: Intl.DateTimeFormat): {
+export function getDateParts(date: Date, formatter: Intl.DateTimeFormat): {
   year: number;
   month: number;
   day: number;
@@ -183,15 +187,15 @@ function getDateParts(date: Date, formatter: Intl.DateTimeFormat): {
   };
 }
 
-function dateKeyFor(parts: { year: number; month: number; day: number }): string {
+export function dateKeyFor(parts: { year: number; month: number; day: number }): string {
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
 }
 
-function clockMinutes(value: string): number {
+export function clockMinutes(value: string): number {
   const [hour, minute] = value.split(':').map(Number);
   return hour * 60 + minute;
 }
 
-function pad(value: number): string {
+export function pad(value: number): string {
   return String(value).padStart(2, '0');
 }

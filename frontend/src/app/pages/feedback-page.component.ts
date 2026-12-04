@@ -81,7 +81,7 @@ export class FeedbackPageComponent {
   protected readonly stylists$ = this.api.getUsers().pipe(
     shareReplay({ bufferSize: 1, refCount: true }),
   );
-  protected readonly feedback$ = this.api.getFeedback();
+  protected feedback$ = this.api.getFeedback();
   protected readonly busy = signal(false);
   protected readonly result = signal<FeedbackRead | null>(null);
   protected readonly form = new FormGroup({
@@ -106,6 +106,7 @@ export class FeedbackPageComponent {
       comment: value.comment || null,
       stylistId: value.stylistId,
     };
+    this.result.set(null);
     this.busy.set(true);
     this.api
       .createFeedback(body)
@@ -113,6 +114,11 @@ export class FeedbackPageComponent {
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.busy.set(false)),
       )
-      .subscribe((response) => this.result.set(response));
+      .subscribe((response) => {
+        this.result.set(response);
+        // Cleared so that a second click can't post the same feedback twice.
+        this.form.reset();
+        this.feedback$ = this.api.getFeedback();
+      });
   }
 }

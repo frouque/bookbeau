@@ -1135,6 +1135,10 @@ pre {
   max-width: 760px;
 }
 
+.account-card .actions {
+  max-width: none;
+}
+
 .auth-page .panel {
   margin: 0 auto;
   max-width: 760px;
@@ -1219,6 +1223,52 @@ pre {
   overflow-wrap: anywhere;
 }
 
+.account-overview app-working-hours-editor {
+  grid-column: 1 / -1;
+}
+
+.working-hours-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.working-hours-row select,
+.working-hours-row input {
+  width: 10rem;
+}
+
+.error-banner {
+  align-items: flex-start;
+  background: #fff0ef;
+  border: 1px solid #c34f4f;
+  color: #5e2020;
+  display: flex;
+  gap: 1rem;
+  max-width: min(420px, calc(100vw - 2rem));
+  padding: 1rem;
+  position: fixed;
+  right: 1rem;
+  top: 1rem;
+  z-index: 60;
+}
+
+.error-banner p {
+  margin: 0.25rem 0;
+}
+
+.error-banner small {
+  overflow-wrap: anywhere;
+}
+
+.error-banner button {
+  background: transparent;
+  color: inherit;
+  padding: 0 0.25rem;
+}
+
 .page-shell {
   padding-bottom: 44px;
 }
@@ -1296,12 +1346,14 @@ pre {
 }
 
 .staff-admin-grid > app-deposit-admin,
+.staff-admin-grid > app-stylists-admin,
 .staff-admin-grid > app-reservations-admin,
 .staff-admin-grid > app-feedback-admin {
   grid-column: 1 / -1;
 }
 
 .staff-admin-grid > app-deposit-admin,
+.staff-admin-grid > app-stylists-admin,
 .staff-admin-grid > app-reservations-admin,
 .staff-admin-grid > app-services-admin,
 .staff-admin-grid > app-media-admin,
@@ -1475,6 +1527,7 @@ pre {
   }
 
   .staff-admin-grid > app-deposit-admin,
+  .staff-admin-grid > app-stylists-admin,
   .staff-admin-grid > app-reservations-admin,
   .staff-admin-grid > app-feedback-admin {
     grid-column: auto;

@@ -17,7 +17,7 @@ import { FeedbackRead, UserPublic } from '../core/api/models';
         @if (entries.length > 1) {
           <button type="button" class="feedback-arrow" aria-label="Next feedback" (click)="next()">→</button>
         }
-        @if (canDelete) {
+        @if (canDelete(entry)) {
           <button
             type="button"
             class="feedback-delete"
@@ -35,7 +35,7 @@ export class FeedbackCarouselComponent implements OnChanges {
   @Input() entries: FeedbackRead[] = [];
   @Input() stylists: UserPublic[] = [];
   @Input() fallbackStylistName: string | null = null;
-  @Input() canDelete = false;
+  @Input() canDelete: (entry: FeedbackRead) => boolean = () => false;
   @Input() deleteDisabled = false;
   @Output() readonly deleteEntry = new EventEmitter<number>();
 

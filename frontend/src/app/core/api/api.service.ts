@@ -66,6 +66,16 @@ export class ApiService {
     );
   }
 
+  setStylistWorkingHours(
+    stylistId: number,
+    blocks: WorkingHoursBlock[],
+  ): Observable<WorkingHoursBlock[]> {
+    return this.http.put<WorkingHoursBlock[]>(
+      this.url(`/stylists/${stylistId}/working-hours`),
+      blocks,
+    );
+  }
+
   createService(body: ServiceIn): Observable<ServiceRead> {
     return this.http.post<ServiceRead>(this.url('/services'), body);
   }

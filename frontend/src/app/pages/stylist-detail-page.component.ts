@@ -35,7 +35,7 @@ import { AvailableAppointment, getAvailableAppointments, getServiceAppointments 
                 <article class="service-availability-row">
                   <div>
                     <h3>{{ service.name }}</h3>
-                    <p>{{ service.durationMinutes }} min · {{ service.price }}</p>
+                    <p>{{ service.durationMinutes }} min · &#36;{{ service.price }}</p>
                     @if (getServiceAppointments(pageData.appointments, service.id); as slots) {
                       @if (slots.length) {
                         <ul class="service-slot-list">

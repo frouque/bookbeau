@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 
 from bookbeau.core.errors import ConflictError, InvalidRequestError, not_found
 from bookbeau.models.service import Service, stylist_services
+from bookbeau.models.user import User
 from bookbeau.schemas.service import ServiceIn
+from bookbeau.services.users import ensure_can_manage, ensure_owner, get_user
 
 
 def _name_taken() -> ConflictError:
@@ -25,8 +27,9 @@ def get_service(db: Session, salon_id: int, service_id: int) -> Service:
     return service
 
 
-def create_service(db: Session, salon_id: int, data: ServiceIn) -> Service:
-    service = Service(salon_id=salon_id, **data.model_dump(by_alias=False))
+def create_service(db: Session, owner: User, data: ServiceIn) -> Service:
+    ensure_owner(owner)
+    service = Service(salon_id=owner.salon_id, **data.model_dump(by_alias=False))
     db.add(service)
     try:
         db.commit()
@@ -36,8 +39,9 @@ def create_service(db: Session, salon_id: int, data: ServiceIn) -> Service:
     return service
 
 
-def update_service(db: Session, salon_id: int, service_id: int, data: ServiceIn) -> Service:
-    service = get_service(db, salon_id, service_id)
+def update_service(db: Session, owner: User, service_id: int, data: ServiceIn) -> Service:
+    ensure_owner(owner)
+    service = get_service(db, owner.salon_id, service_id)
     for field, value in data.model_dump(by_alias=False).items():
         setattr(service, field, value)
     try:
@@ -48,9 +52,10 @@ def update_service(db: Session, salon_id: int, service_id: int, data: ServiceIn)
     return service
 
 
-def delete_service(db: Session, salon_id: int, service_id: int) -> None:
+def delete_service(db: Session, owner: User, service_id: int) -> None:
+    ensure_owner(owner)
     # The database cascade also removes it from every stylist's list.
-    db.delete(get_service(db, salon_id, service_id))
+    db.delete(get_service(db, owner.salon_id, service_id))
     db.commit()
 
 
@@ -66,13 +71,15 @@ def list_stylist_services(db: Session, stylist_id: int) -> list[Service]:
 
 
 def set_stylist_services(
-    db: Session, salon_id: int, stylist_id: int, service_ids: list[int]
+    db: Session, user: User, stylist_id: int, service_ids: list[int]
 ) -> list[Service]:
     """Replace the stylist's list; only services from their own salon's catalog are allowed."""
+    stylist = get_user(db, stylist_id)
+    ensure_can_manage(user, stylist.salon_id, stylist_id)
     wanted = set(service_ids)
     found = set(
         db.scalars(
-            select(Service.id).where(Service.id.in_(wanted), Service.salon_id == salon_id)
+            select(Service.id).where(Service.id.in_(wanted), Service.salon_id == stylist.salon_id)
         )
     )
     if missing := sorted(wanted - found):

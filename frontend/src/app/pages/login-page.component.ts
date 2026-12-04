@@ -6,13 +6,16 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { finalize } from 'rxjs';
 import { Router } from '@angular/router';
 import { AuthService } from '../core/auth/auth.service';
+import { ErrorBannerComponent } from '../shared/error-banner.component';
+import { WorkingHoursEditorComponent } from '../shared/working-hours-editor.component';
 
 @Component({
-  imports: [DatePipe, ReactiveFormsModule],
+  imports: [DatePipe, ReactiveFormsModule, ErrorBannerComponent, WorkingHoursEditorComponent],
   template: `
     <div class="interior-page form-page auth-page">
       @if (auth.isLoggedIn()) {
         @if (auth.user(); as user) {
+          <app-error-banner />
           <header class="interior-hero compact-hero account-hero">
             <div><p class="eyebrow">Your account</p><h1>Personal details</h1></div>
             <button type="button" class="account-signout" (click)="auth.logout()">Sign out</button>
@@ -33,6 +36,7 @@ import { AuthService } from '../core/auth/auth.service';
                 <div><dt>Member since</dt><dd>{{ user.createdAt | date: 'longDate' }}</dd></div>
               </dl>
             </article>
+            <app-working-hours-editor />
           </section>
         }
       } @else {
