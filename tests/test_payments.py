@@ -2,19 +2,21 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from bookbeau.db.session import SessionLocal
 from bookbeau.integrations import PermanentError
 from bookbeau.integrations.payments import Checkout
 from bookbeau.models.outbox import OutboxKind, OutboxMessage, OutboxStatus
-from bookbeau.models.payment import Payment
-from bookbeau.services.payments import deposit_cents
+from bookbeau.models.payment import Payment, PaymentStatus
+from bookbeau.models.reservation import Reservation
+from bookbeau.services.payments import deposit_cents, release_deposit
 from bookbeau.workers import outbox as worker
-from conftest import TEST_WEBHOOK_SECRET, book, booking
+from conftest import TEST_WEBHOOK_SECRET, book, booking, monday_at, sms_code
 
 
 @pytest.fixture
@@ -40,6 +42,16 @@ def checkouts(monkeypatch) -> list[dict]:
 
     monkeypatch.setattr(worker.payments, "create_checkout", create)
     return calls
+
+
+def confirm(client, reservation_id: int):
+    return client.post(f"/reservations/{reservation_id}/confirm", json={"code": sms_code(reservation_id)})
+
+
+def book_confirmed(client, setup: dict) -> dict:
+    r = confirm(client, book(client, booking(setup)).json()["id"])
+    assert r.status_code == 200
+    return r.json()
 
 
 def run_worker() -> int:
@@ -84,14 +96,23 @@ def test_no_deposit_when_the_salon_takes_none(client, setup):
     assert client.get(f"/reservations/{r['id']}/payment").status_code == 404
 
 
-def test_booking_queues_the_checkout_in_the_same_transaction(client, deposit, checkouts):
-    resp = book(client, booking(deposit))
-    r = resp.json()
-    assert r["payment"] == {"status": "pending", "amountCents": 800, "currency": "cad", "checkoutUrl": None}
+def payment_messages(reservation_id: int) -> int:
     with SessionLocal() as db:
-        kinds = sorted(m.kind for m in db.query(OutboxMessage).filter_by(reservation_id=r["id"]))
-    assert kinds == [OutboxKind.PAYMENT, OutboxKind.SMS]
+        return db.query(OutboxMessage).filter_by(reservation_id=reservation_id, kind=OutboxKind.PAYMENT).count()
 
+
+def test_deposit_can_only_be_paid_once_the_reservation_is_confirmed(client, deposit, checkouts):
+    r = book(client, booking(deposit)).json()
+    pending = {"status": "pending", "amountCents": 800, "currency": "cad", "checkoutUrl": None}
+    assert r["payment"] == pending
+    code = sms_code(r["id"])
+    run_worker()
+    assert checkouts == []
+    assert client.get(f"/reservations/{r['id']}/payment").json() == pending
+
+    resp = client.post(f"/reservations/{r['id']}/confirm", json={"code": code})
+    assert resp.json()["payment"] == pending
+    assert payment_messages(r["id"]) == 1
     run_worker()
     [call] = checkouts
     assert call["amount_cents"] == 800
@@ -124,14 +145,16 @@ def test_double_submit_booking_with_deposit_creates_one_charge(client, deposit, 
     assert first.status_code == second.status_code == 201
     assert first.json()["id"] == second.json()["id"]
 
+    confirm(client, first.json()["id"])
     with SessionLocal() as db:
+        assert db.query(Payment).count() == 1
         assert db.query(OutboxMessage).filter_by(kind=OutboxKind.PAYMENT).count() == 1
     run_worker()
     assert len(checkouts) == 1
 
 
 def test_payment_operation_replay_and_key_mismatch(client, deposit, checkouts):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     owner = deposit["owner"]
     key_headers = {**owner["headers"], "Idempotency-Key": "expire-payment-action"}
@@ -151,7 +174,7 @@ def test_payment_operation_replay_and_key_mismatch(client, deposit, checkouts):
 
 
 def test_webhook_marks_the_deposit_paid_once(client, deposit, checkouts):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     pid = payment_id(r["id"])
     for _ in range(2):  # Stripe may deliver the same event twice
@@ -161,7 +184,7 @@ def test_webhook_marks_the_deposit_paid_once(client, deposit, checkouts):
 
 
 def test_webhook_rejects_unsigned_events_and_ignores_unknown_ones(client, deposit, checkouts):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     pid = payment_id(r["id"])
     resp = stripe_event(client, "checkout.session.completed", session(pid, payment_status="paid"), secret="whsec_wrong")
@@ -176,7 +199,7 @@ def test_webhook_rejects_unsigned_events_and_ignores_unknown_ones(client, deposi
 
 def test_expired_checkout_fails_and_staff_retry_or_waive(client, deposit, checkouts):
     owner = deposit["owner"]
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     pid = payment_id(r["id"])
     assert stripe_event(client, "checkout.session.expired", session(pid)).status_code == 200
@@ -220,13 +243,41 @@ def test_checkout_that_cannot_be_created_fails(client, deposit, monkeypatch):
         raise PermanentError("Stripe error: amount too small")
 
     monkeypatch.setattr(worker.payments, "create_checkout", reject)
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "failed"
 
 
+def test_checkout_retry_repeats_the_same_request(client, deposit, monkeypatch):
+    """Stripe rejects an idempotency key reused with different parameters."""
+    calls = []
+
+    def fail(**kwargs):
+        calls.append(kwargs)
+        raise ConnectionError("network down")
+
+    monkeypatch.setattr(worker.payments, "create_checkout", fail)
+    book_confirmed(client, deposit)
+    now = datetime.now(UTC)
+    for minutes in (0, 1):
+        # Retried later: the clock used for the expiry has moved on.
+        monkeypatch.setattr(worker.payments, "CHECKOUT_LIFETIME", timedelta(minutes=35 + minutes))
+        with SessionLocal() as db:
+            worker.process_due(db, now + timedelta(minutes=minutes))
+    assert len(calls) == 2
+    assert calls[0] == calls[1]
+
+
+def test_idempotency_keys_differ_between_databases():
+    created = datetime(2026, 12, 3, tzinfo=UTC)
+    first, reset = (
+        OutboxMessage(id=4, created_at=created + timedelta(seconds=s)) for s in (0, 1)
+    )
+    assert worker._idempotency_key(first) != worker._idempotency_key(reset)
+
+
 def test_waived_before_the_worker_runs_skips_the_checkout(client, deposit, checkouts):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     client.post(
         f"/reservations/{r['id']}/payment/waive",
         headers={**deposit["owner"]["headers"], "Idempotency-Key": "waive-before-worker"},
@@ -238,8 +289,18 @@ def test_waived_before_the_worker_runs_skips_the_checkout(client, deposit, check
     assert message.status == OutboxStatus.CANCELLED
 
 
-def test_paid_deposit_cannot_be_waived_and_staff_only(client, deposit, checkouts, make_stylist):
+def test_waived_before_confirming_is_never_collected(client, deposit, checkouts):
     r = book(client, booking(deposit)).json()
+    client.post(
+        f"/reservations/{r['id']}/payment/waive",
+        headers={**deposit["owner"]["headers"], "Idempotency-Key": "waive-before-confirm"},
+    )
+    assert confirm(client, r["id"]).json()["payment"]["status"] == "waived"
+    assert payment_messages(r["id"]) == 0
+
+
+def test_paid_deposit_cannot_be_waived_and_staff_only(client, deposit, checkouts, make_stylist):
+    r = book_confirmed(client, deposit)
     run_worker()
     stripe_event(client, "checkout.session.completed", session(payment_id(r["id"]), payment_status="paid"))
     resp = client.post(
@@ -275,7 +336,7 @@ def refunds(monkeypatch) -> list[dict]:
 
 def _paid(client, setup) -> dict:
     """A reservation whose $8 deposit was paid through Stripe."""
-    r = book(client, booking(setup)).json()
+    r = book_confirmed(client, setup)
     run_worker()
     paid = session(payment_id(r["id"]), payment_status="paid", payment_intent="pi_test_1")
     stripe_event(client, "checkout.session.completed", paid)
@@ -310,7 +371,7 @@ def test_cancelling_refunds_a_paid_deposit(client, deposit, checkouts, refunds):
 
 
 def test_cancelling_stops_collecting_an_unpaid_deposit(client, deposit, checkouts, refunds):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     _cancel(client, deposit, client.get(f"/reservations/{r['id']}", headers=deposit["owner"]["headers"]).json())
     payment = client.get(f"/reservations/{r['id']}/payment").json()
@@ -326,7 +387,7 @@ def test_cancelling_stops_collecting_an_unpaid_deposit(client, deposit, checkout
 
 
 def test_paying_after_cancelling_is_refunded(client, deposit, checkouts, refunds):
-    r = book(client, booking(deposit)).json()
+    r = book_confirmed(client, deposit)
     run_worker()
     _cancel(client, deposit, client.get(f"/reservations/{r['id']}", headers=deposit["owner"]["headers"]).json())
     # The client still pays at the link they already had.
@@ -365,3 +426,63 @@ def test_failed_refund_needs_attention_and_can_be_retried(client, deposit, check
     run_worker()
     assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == "refunded"
     assert client.get(url, params={"needsAttention": "true"}, headers=owner["headers"]).json() == []
+
+
+def _expire_hold(reservation_id: int) -> None:
+    with SessionLocal() as db:
+        db.execute(
+            update(Reservation)
+            .where(Reservation.id == reservation_id)
+            .values(expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        )
+        db.commit()
+
+
+def _mark_paid(reservation_id: int) -> None:
+    """As if paid before confirming, which was possible before deposits waited for it."""
+    with SessionLocal() as db:
+        payment = db.get(Payment, payment_id(reservation_id))
+        payment.status = PaymentStatus.PAID
+        payment.payment_intent_id = "pi_early"
+        db.commit()
+
+
+def _confirm_late(client, setup, r):
+    _expire_hold(r["id"])
+    assert confirm(client, r["id"]).status_code == 409
+
+
+def _guess_codes(client, setup, r):
+    wrong = "000000" if sms_code(r["id"]) != "000000" else "111111"
+    for _ in range(5):
+        assert client.post(f"/reservations/{r['id']}/confirm", json={"code": wrong}).status_code == 400
+
+
+def _book_after_hold_ran_out(client, setup, r):
+    _expire_hold(r["id"])
+    assert book(client, booking(setup, monday_at(14))).status_code == 201
+
+
+@pytest.mark.parametrize("paid", [True, False])
+@pytest.mark.parametrize("let_expire", [_confirm_late, _guess_codes, _book_after_hold_ran_out])
+def test_expired_reservation_releases_its_deposit(client, deposit, checkouts, refunds, let_expire, paid):
+    r = book(client, booking(deposit)).json()
+    if paid:
+        _mark_paid(r["id"])
+    let_expire(client, deposit, r)
+    run_worker()
+    assert client.get(f"/reservations/{r['id']}/payment").json()["status"] == ("refunded" if paid else "cancelled")
+    assert [c["payment_intent_id"] for c in refunds] == (["pi_early"] if paid else [])
+
+
+def test_deposit_paid_while_cancelling_is_still_refunded(client, deposit, checkouts):
+    r = book_confirmed(client, deposit)
+    run_worker()
+    with SessionLocal() as db:
+        reservation = db.get(Reservation, r["id"])
+        assert reservation.payment.status == PaymentStatus.AWAITING_PAYMENT
+        # The webhook commits between this request's read and its lock.
+        paid = session(payment_id(r["id"]), payment_status="paid", payment_intent="pi_race")
+        stripe_event(client, "checkout.session.completed", paid)
+        release_deposit(db, r["id"])
+        assert reservation.payment.status == PaymentStatus.REFUNDING

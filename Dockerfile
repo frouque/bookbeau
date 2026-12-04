@@ -21,7 +21,7 @@ RUN uv sync --frozen --no-dev
 USER bookbeau
 EXPOSE 8000
 
-HEALTHCHECK --interval=10s --timeout=2s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=10s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/ready').status==200 else 1)"
 
 CMD ["sh", "-c", "alembic upgrade head && exec uvicorn main:app --host 0.0.0.0 --port 8000"]
@@ -36,16 +36,9 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM node:22-alpine AS frontend
+FROM nginx:alpine AS frontend
 
-WORKDIR /app
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=frontend-build /app/dist/frontend/browser /usr/share/nginx/html
 
-ENV NODE_ENV=production \
-    PORT=4000
-
-COPY --from=frontend-build --chown=node:node /app/dist/frontend ./dist/frontend
-
-USER node
-EXPOSE 4000
-
-CMD ["node", "dist/frontend/server/server.mjs"]
+EXPOSE 80

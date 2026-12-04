@@ -5,7 +5,7 @@ from bookbeau.models.service import Service
 from bookbeau.schemas.service import ServiceIn, ServiceRead, StylistServicesUpdate
 from bookbeau.services import services as service_service
 from bookbeau.services.salons import get_salon
-from bookbeau.services.users import ensure_can_manage, get_user
+from bookbeau.services.users import get_user
 
 router = APIRouter(tags=["Services"])
 
@@ -27,12 +27,12 @@ def list_services(salon_id: int, db: DbSession) -> list[Service]:
     summary="Add a service to the owner's salon catalog (owner)",
 )
 def create_service(data: ServiceIn, db: DbSession, owner: OwnerUser) -> Service:
-    return service_service.create_service(db, owner.salon_id, data)
+    return service_service.create_service(db, owner, data)
 
 
 @router.put("/services/{service_id}", response_model=ServiceRead, summary="Update a catalog service (owner)")
 def update_service(service_id: int, data: ServiceIn, db: DbSession, owner: OwnerUser) -> Service:
-    return service_service.update_service(db, owner.salon_id, service_id, data)
+    return service_service.update_service(db, owner, service_id, data)
 
 
 @router.delete(
@@ -42,7 +42,7 @@ def update_service(service_id: int, data: ServiceIn, db: DbSession, owner: Owner
     description="Also removes it from every stylist's list of offered services.",
 )
 def delete_service(service_id: int, db: DbSession, owner: OwnerUser) -> None:
-    service_service.delete_service(db, owner.salon_id, service_id)
+    service_service.delete_service(db, owner, service_id)
 
 
 @router.get(
@@ -63,8 +63,4 @@ def list_stylist_services(stylist_id: int, db: DbSession) -> list[Service]:
 def set_stylist_services(
     stylist_id: int, data: StylistServicesUpdate, db: DbSession, user: CurrentUser
 ) -> list[Service]:
-    stylist = get_user(db, stylist_id)
-    ensure_can_manage(user, stylist.salon_id, stylist_id)
-    return service_service.set_stylist_services(
-        db, stylist.salon_id, stylist_id, data.service_ids
-    )
+    return service_service.set_stylist_services(db, user, stylist_id, data.service_ids)

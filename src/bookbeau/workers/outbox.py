@@ -54,6 +54,12 @@ def _claim_next(db: Session, now: datetime) -> OutboxMessage | None:
     )
 
 
+def _idempotency_key(message: OutboxMessage) -> str:
+    """The same on every retry of this row. Ids start over in a new database, while the
+    provider remembers the old one's keys, so the creation time makes it unique."""
+    return f"outbox-{message.id}-{int(message.created_at.timestamp() * 1_000_000)}"
+
+
 def _send_sms(db: Session, message: OutboxMessage, now: datetime) -> bool:
     """Returns False when the message is no longer useful, e.g. after the worker was down."""
     reservation = db.get(Reservation, message.reservation_id)
@@ -69,21 +75,25 @@ def _send_sms(db: Session, message: OutboxMessage, now: datetime) -> bool:
     sms.send_sms(
         message.payload["to"],
         message.payload["body"],
-        idempotency_key=f"outbox-{message.id}",
+        idempotency_key=_idempotency_key(message),
     )
     return True
 
 
-def _create_checkout(db: Session, message: OutboxMessage, now: datetime) -> bool:
-    """Returns False when there is nothing left to do (waived, or booking gone)."""
+def _create_checkout(db: Session, message: OutboxMessage) -> bool:
+    """Returns False when there is nothing to do (waived, or booking not confirmed)."""
     payment = db.get(Payment, message.payload["payment_id"], with_for_update=True)
     if payment is None or payment.status != PaymentStatus.PENDING:
         return False
     reservation = db.get(Reservation, payment.reservation_id)
-    if not reservation.holds_slot(now):
+    if reservation.status != ReservationStatus.CONFIRMED:
         return False
     salon = db.get(Salon, reservation.salon_id)
     service = db.get(Service, reservation.service_id) if reservation.service_id else None
+    if "expires_at" not in message.payload:
+        # Set once: Stripe rejects a retry whose parameters differ from the first try's.
+        expires_at = int((datetime.now(UTC) + payments.CHECKOUT_LIFETIME).timestamp())
+        message.payload = {**message.payload, "expires_at": expires_at}
     checkout = payments.create_checkout(
         payment_id=payment.id,
         reservation_id=reservation.id,
@@ -91,8 +101,9 @@ def _create_checkout(db: Session, message: OutboxMessage, now: datetime) -> bool
         amount_cents=payment.amount_cents,
         currency=payment.currency,
         description=f"Deposit: {service.name if service else 'appointment'} at {salon.name}",
+        expires_at=message.payload["expires_at"],
         # Same key on every retry of this row: Stripe returns the first session.
-        idempotency_key=f"outbox-{message.id}",
+        idempotency_key=_idempotency_key(message),
     )
     payment.checkout_session_id = checkout.session_id
     payment.checkout_url = checkout.url
@@ -109,7 +120,7 @@ def _refund(db: Session, message: OutboxMessage) -> bool:
         payment_id=payment.id,
         payment_intent_id=payment.payment_intent_id,
         # Same key on every retry of this row: Stripe never refunds twice.
-        idempotency_key=f"outbox-{message.id}",
+        idempotency_key=_idempotency_key(message),
     )
     payment.status = PaymentStatus.REFUNDED
     return True
@@ -144,7 +155,7 @@ def _process(db: Session, message: OutboxMessage, now: datetime) -> None:
             if message.kind == OutboxKind.SMS:
                 done = _send_sms(db, message, now)
             elif message.kind == OutboxKind.PAYMENT:
-                done = _create_checkout(db, message, now)
+                done = _create_checkout(db, message)
             else:
                 done = _refund(db, message)
         except SQLAlchemyError:

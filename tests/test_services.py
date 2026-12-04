@@ -1,3 +1,16 @@
+import pytest
+
+from bookbeau.core.errors import ForbiddenError
+from bookbeau.db.session import SessionLocal
+from bookbeau.models.user import User
+from bookbeau.schemas.salon import SalonIn
+from bookbeau.schemas.service import ServiceIn
+from bookbeau.schemas.user import UserCreate
+from bookbeau.services import services as service_service
+from bookbeau.services.salons import update_salon
+from bookbeau.services.users import signup
+from bookbeau.services.working_hours import set_working_hours
+
 CUT = {"name": "Haircut", "description": "Wash and cut", "durationMinutes": 45, "price": "35.50"}
 NAILS = {"name": "Manicure", "durationMinutes": 30, "price": "25"}
 
@@ -133,3 +146,25 @@ def test_unknown_stylist_is_404(client, owner):
     assert client.get("/stylists/999/services").status_code == 404
     resp = client.put("/stylists/999/services", json={"serviceIds": []}, headers=owner["headers"])
     assert resp.status_code == 404
+
+
+def test_permissions_hold_in_the_service_layer(client, owner, stylist, make_stylist):
+    """Not only at the door: the services refuse a stylist whoever calls them."""
+    colleague_id = make_stylist("alex")["id"]
+    data = ServiceIn(name="Haircut", duration_minutes=45, price="40")
+    salon = SalonIn(name="Mine now", timezone="America/Toronto")
+    account = UserCreate(email="new@salon.com", password="long-password", display_name="New")
+    service_id = client.post("/services", json=CUT, headers=owner["headers"]).json()["id"]
+    with SessionLocal() as db:
+        user = db.get(User, stylist["id"])
+        for call in (
+            lambda: service_service.create_service(db, user, data),
+            lambda: service_service.update_service(db, user, service_id, data),
+            lambda: service_service.delete_service(db, user, service_id),
+            lambda: update_salon(db, user, user.salon_id, salon),
+            lambda: signup(db, account, user),
+            lambda: service_service.set_stylist_services(db, user, colleague_id, [service_id]),
+            lambda: set_working_hours(db, user, colleague_id, []),
+        ):
+            with pytest.raises(ForbiddenError):
+                call()

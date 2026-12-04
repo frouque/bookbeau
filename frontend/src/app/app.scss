@@ -1,0 +1,103 @@
+:host {
+  display: block;
+  min-height: 100vh;
+}
+
+.site-header {
+  align-items: center;
+  background: #532c3b;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  gap: 2rem;
+  height: 88px;
+  justify-content: space-between;
+  padding: 0 max(1.5rem, calc((100% - 1240px) / 2));
+  position: relative;
+  z-index: 20;
+}
+
+.brand {
+  color: #fffaf8;
+  display: flex;
+  flex-direction: column;
+  font-family: Georgia, serif;
+  line-height: 0.85;
+  min-width: 180px;
+  text-decoration: none;
+}
+
+.brand span {
+  font-size: 2.05rem;
+  font-style: italic;
+  letter-spacing: -0.06em;
+}
+
+.brand small {
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+  font-size: 0.58rem;
+  letter-spacing: 0.32em;
+  margin-left: 0.35rem;
+  margin-top: 0.7rem;
+  text-transform: uppercase;
+}
+
+.main-nav {
+  align-items: center;
+  display: flex;
+  gap: clamp(0.7rem, 2vw, 1.8rem);
+  margin-left: auto;
+}
+
+.main-nav a,
+.header-book {
+  color: #fffaf8;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.main-nav a:hover,
+.main-nav a:focus-visible {
+  color: #eadbd7;
+}
+
+.header-book {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  padding: 0.9rem 1.1rem;
+  white-space: nowrap;
+}
+
+.page-shell {
+  margin: 0;
+  max-width: none;
+  padding: 0;
+}
+
+@media (max-width: 820px) {
+  .site-header {
+    height: 76px;
+    padding: 0 1.25rem;
+  }
+
+  .brand {
+    min-width: 0;
+  }
+
+  .brand span {
+    font-size: 1.65rem;
+  }
+
+  .main-nav a:not([routerLink="/login"]):not([routerLink="/staff"]) {
+    display: none;
+  }
+
+  .main-nav {
+    display: none;
+  }
+
+  .header-book {
+    font-size: 0.65rem;
+    padding: 0.75rem 0.85rem;
+  }
+}

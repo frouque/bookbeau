@@ -50,3 +50,7 @@ htmlcov/
 /frontend/*.launch
 /frontend/*.sublime-workspace
 Thumbs.db
+
+# Word lock files and the course's own document
+~$*
+docs/SOEN387_CourseProject_2026.pdf

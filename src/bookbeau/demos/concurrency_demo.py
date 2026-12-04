@@ -11,8 +11,9 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+from psycopg.errors import DeadlockDetected
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from bookbeau.core.config import settings
 
@@ -78,6 +79,12 @@ def _fire_concurrent_requests(engine, protected: bool, count: int = 6) -> list[i
                 )
             return 201
         except IntegrityError:
+            return 409
+        except OperationalError as exc:
+            # Inserts checking the constraint can wait on each other. Postgres then
+            # aborts one of them, which has lost the slot too.
+            if not isinstance(exc.orig, DeadlockDetected):
+                raise
             return 409
 
     with ThreadPoolExecutor(max_workers=count) as pool:

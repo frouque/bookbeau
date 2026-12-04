@@ -12,6 +12,21 @@
 
 A booking backend for beauty salons. One central API serves many salons: each salon's own website calls it to manage stylists, services, working hours, reservations, client feedback and portfolio media. Clients book without an account and confirm by SMS (Twilio); salons can take a deposit through Stripe Checkout.
 
+**Company:** BookBeau  
+**Product:** Beauty Salon Appointment Booking Service  
+**Founders:** Farouk Assoum and Amanda De Rosa
+
+## Features
+
+- **Salons and staff:** salons register themselves; the owner adds stylist accounts and manages the service catalog.
+- **Reservations:** clients book a stylist without an account and confirm with a code sent by SMS. A stylist can never be double-booked.
+- **Reminders:** an SMS is sent 24 hours before the appointment.
+- **Deposits:** an optional percentage of the price, paid through Stripe Checkout and refunded if the reservation is cancelled.
+- **Feedback and portfolio media** for the salon and each stylist.
+- **Failure handling:** SMS and payments are sent by a background worker with retries; staff see the reservations that need attention.
+
+**Tech stack:** FastAPI, SQLAlchemy, Alembic, PostgreSQL, Angular, Docker Compose, Twilio and Stripe. The API contract is [openapi.yaml](openapi.yaml), and the terms we use are in [GLOSSARY.md](GLOSSARY.md).
+
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (Python package and project manager)
@@ -47,7 +62,7 @@ The first build may take several minutes while Docker downloads images and insta
 
 | URL | Description |
 |---|---|
-| http://localhost:4000 | Angular frontend (still the Angular starter page) |
+| http://localhost:4000 | BookBeau Angular demo frontend |
 | http://localhost:8000 | FastAPI backend |
 | http://localhost:8000/docs | Interactive API documentation (Swagger UI) |
 | http://localhost:8000/redoc | ReDoc API documentation |
@@ -55,6 +70,27 @@ The first build may take several minutes while Docker downloads images and insta
 The backend runs `alembic upgrade head` before starting FastAPI. If a migration fails, the backend exits instead of starting against an outdated schema.
 
 A `worker` container starts alongside the backend: it sends the SMS and creates the Stripe checkouts the API queues (see [Text messages and deposits](#text-messages-and-deposits)). By default it only logs them; view them with `docker compose logs -f worker`.
+
+### Frontend configuration and local development
+
+The frontend reads `frontend/public/assets/config.json` at startup. Set `apiBaseUrl` to the browser-reachable API URL and `salonId` to the seeded salon's ID. The Compose frontend mounts this file at runtime, so you can change either value without rebuilding the image. The default URL is `http://localhost:8000`; when using Docker from another machine, replace `localhost` with the API's browser-reachable hostname.
+
+For local Angular development, install the frontend dependencies and use its proxy:
+
+```powershell
+cd frontend
+npm ci
+```
+
+Set `apiBaseUrl` to an empty string in `public/assets/config.json` to send API calls through `proxy.conf.json`, then start Angular:
+
+```powershell
+npm start
+```
+
+The development app is served at http://localhost:4200. For Docker Compose, restore `apiBaseUrl` to the browser-reachable API URL, set the correct `salonId`, then run `docker compose up --build` from the repository root.
+
+After running the demo seeder, use one of the credentials in [Demo Data](#demo-data) to log in. The frontend does not contain seeded salon, staff, service, media, feedback, or reservation data.
 
 PostgreSQL is available on port `5432`. It does not serve a web page at that address; connect with a PostgreSQL client such as pgAdmin or DBeaver:
 
@@ -128,17 +164,15 @@ The app is now running at:
 
 ## Demo Data
 
-To reset the local Compose database and populate it with demo data, run these commands from the repository folder in PowerShell:
+To reset the local Compose database and populate it with demo data, run these commands from the repository folder:
 
 ```powershell
 docker compose down -v
 docker compose up -d --build
-$env:DATABASE_URL = "postgresql+psycopg://<db_user>:<db_pw>@localhost:5432/bookbeau"
-$env:JWT_SECRET = "local-development-secret-at-least-32-characters"
-uv run python -m bookbeau.demos.seed_demo
+docker compose exec backend python -m bookbeau.demos.seed_demo
 ```
 
-> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep. Replace `<db_user>` and `<db_pw>` with `POSTGRES_USER` and `POSTGRES_PASSWORD` from `.env`.
+> **Warning:** `docker compose down -v` permanently deletes the Compose database volume and all data in it. Use this only for a disposable local database, and back up any data you want to keep.
 
 The seeder creates a "BookBeau Demo Salon" with staff accounts, services, working hours, portfolio images, feedback, and upcoming confirmed bookings. It is safe to rerun and does not replace existing records; other salons in the database are left untouched.
 
@@ -210,7 +244,7 @@ uv run python tests/test_live_openapi_contract.py --base-url http://localhost:80
 
 ## API Overview
 
-All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>"}`; invalid input returns `400 invalid_request`.
+All request and response bodies use camelCase JSON. Errors are returned as `{"error": "<code>", "message": "<text>", "correlationId": "<id>"}`; invalid input returns `400 invalid_request`.
 
 Protected routes need an `Authorization: Bearer <accessToken>` header, using the token returned by `POST /salons`, `POST /users/signup` or `POST /users/login`. In Swagger UI, click **Authorize** and paste the token.
 
@@ -242,7 +276,7 @@ One API instance serves many salons. Each salon's frontend is configured with it
 1. `POST /reservations` with an `Idempotency-Key` header (e.g. a UUID). Clients are reached by SMS, so `contact` must be `{"type": "phone", "value": "<E.164 number>"}`. The slot must be inside the stylist's working hours (in the salon's time zone) and the stylist must offer the service. The reservation is `pending_verification` and holds its slot for 15 minutes; overlapping bookings get `409 slot_unavailable`. Retrying with the same key and body returns the original reservation; the same key with a different body gets `409 idempotency_key_reused`.
 Payment retry and waive operations also require `Idempotency-Key`; matching retries replay the saved HTTP status and body, and reusing a key for a different operation gets `409 idempotency_key_reused`.
 2. A 6-digit code is queued for SMS in the same transaction (the outbox worker sends it).
-3. `POST /reservations/{reservationId}/confirm` with `{"code": "123456"}` confirms it. After 5 wrong codes, or once the hold runs out, the slot is released.
+3. `POST /reservations/{reservationId}/confirm` with `{"code": "123456"}` confirms it. After 5 wrong codes, or once the hold runs out, the slot is released. If the salon takes a deposit, the client can pay it once the reservation is confirmed.
 4. Staff reschedule with `PUT` or cancel with `DELETE`, sending the `version` they read in an `If-Match` header. A missing header gets `428`; a stale version gets `412`, so a reschedule and a cancel made at the same time can't silently overwrite each other.
 
 `GET /stylists/{stylistId}/reservations` lists a stylist's upcoming taken slots without client details, for booking pages.
@@ -251,12 +285,12 @@ Once a confirmed reservation's end time has passed, staff listings show it as `c
 
 ### Text messages and deposits
 
-`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Every Twilio SMS and Stripe checkout/refund retry uses a stable provider `Idempotency-Key` derived from the outbox row (`outbox-{id}`). Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
+`POST /reservations` never calls Twilio or Stripe itself. In the same transaction as the reservation it writes rows to the `outbox` table, and the `worker` container makes the calls. Every Twilio SMS and Stripe checkout/refund retry uses a stable provider `Idempotency-Key` derived from the outbox row (`outbox-{id}-{creation time}`). Temporary failures (network errors, timeouts, rate limits, outages) are retried after 10, 20, 40 and 80 seconds; after 5 attempts, or at once for errors that can never succeed (such as an invalid phone number), the worker gives up. If the database itself is unavailable, the worker waits 2, 4, 8, ... up to 60 seconds between tries.
 
 - **Verification code**: texted right away. Its code is masked in the outbox once sent.
 - **Reminder**: when a reservation is confirmed, a reminder is scheduled for 24 hours before the appointment. Rescheduling moves it; cancelling drops it.
-- **Deposit**: if the salon's `depositPercent` is above 0, that share of the service's price is requested through a Stripe Checkout page. Clients find the page's link with `GET /reservations/{reservationId}/payment` (also included in the reservation). Stripe reports the result to `POST /webhooks/stripe`: paid, or failed if the page expires unpaid after 30 minutes.
-- **Refund**: cancelling a reservation (`DELETE`) refunds a paid deposit in full, and stops collecting an unpaid one (its status becomes `cancelled`). A client who pays after the reservation was cancelled or its hold ran out is refunded too.
+- **Deposit**: if the salon's `depositPercent` is above 0, that share of the service's price is recorded with the reservation. Once the reservation is confirmed, the worker creates a Stripe Checkout page for it, so a deposit can't be paid for a booking that was never confirmed. Clients find the page's link with `GET /reservations/{reservationId}/payment` (also included in the reservation). Stripe reports the result to `POST /webhooks/stripe`: paid, or failed if the page expires unpaid after 35 minutes.
+- **Refund**: cancelling a reservation (`DELETE`), or letting its hold run out, refunds a paid deposit in full and stops collecting an unpaid one (its status becomes `cancelled`). A client who pays after the reservation was cancelled or its hold ran out is refunded too.
 
 When something fails, the reservation shows `"smsFailed": true` or a `failed` or `refund_failed` payment, and `GET /salons/{salonId}/reservations?needsAttention=true` lists it for the owner and the stylist. The stylist can then contact the client and confirm the reservation for them (`POST /reservations/{reservationId}/confirm` with their token and no code), and retry (`POST /reservations/{reservationId}/payment/retry`) or waive (`POST /reservations/{reservationId}/payment/waive`) the deposit. Retrying a `refund_failed` deposit tries the refund again.
 
@@ -272,8 +306,6 @@ Set these in `.env`, then restart with `docker compose up --build`:
   ```
 
   It prints a webhook signing secret (`whsec_...`) at startup (also in `docker compose logs stripe-cli`). Put it in `STRIPE_WEBHOOK_SECRET` and restart the backend. Pay with the test card `4242 4242 4242 4242` (any future date and CVC); `4000 0000 0000 0002` is declined.
-
-Reservation requests require an `Idempotency-Key` header, a stylist, a service that stylist offers, a future start time with the salon's local UTC offset, and a phone number in E.164 format. The requested service must fit inside the stylist's working hours. The pending slot is held for 10 minutes; the customer confirms it with the six-digit SMS code, with a maximum of five attempts. Overlapping active reservations return `409 reservation_unavailable`.
 
 ## Project Setup (from scratch)
 

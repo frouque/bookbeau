@@ -4,7 +4,7 @@ from bookbeau.core.errors import ForbiddenError, not_found
 from bookbeau.models.salon import Salon
 from bookbeau.models.user import User, UserRole
 from bookbeau.schemas.salon import SalonCreate, SalonIn
-from bookbeau.services.users import add_user
+from bookbeau.services.users import add_user, ensure_owner
 
 
 def get_salon(db: Session, salon_id: int) -> Salon:
@@ -24,6 +24,7 @@ def create_salon(db: Session, data: SalonCreate) -> tuple[Salon, User]:
 
 
 def update_salon(db: Session, owner: User, salon_id: int, data: SalonIn) -> Salon:
+    ensure_owner(owner)
     salon = get_salon(db, salon_id)
     # Salons are public, so another salon's is forbidden rather than hidden.
     if salon.id != owner.salon_id:
