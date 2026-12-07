@@ -39,6 +39,7 @@ RUN npm run build
 FROM nginx:alpine AS frontend
 
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=755 frontend/runtime-config.sh /docker-entrypoint.d/40-runtime-config.sh
 COPY --from=frontend-build /app/dist/frontend/browser /usr/share/nginx/html
 
 EXPOSE 80
